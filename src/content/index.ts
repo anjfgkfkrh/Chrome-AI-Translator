@@ -1,4 +1,5 @@
 import { listenForCommands } from "./commands";
+import { sendMessage } from "../shared/messages";
 import { TranslationController } from "./controller";
 
 // 콘텐츠 스크립트 진입점. 번역을 시작할 때(우클릭 메뉴, 팝업, 단축키) 백그라운드가 이 파일을 넣고,
@@ -18,7 +19,10 @@ if (document.body && document.contentType !== "application/pdf") {
   globalThis.__aitranslatorAutoRun = undefined; // 다음에 직접 넣을 때 섞이지 않도록 한 번 읽고 지운다
   let controller = globalThis.__aitranslatorController;
   if (!controller) {
-    controller = globalThis.__aitranslatorController = new TranslationController(document.body);
+    controller = globalThis.__aitranslatorController = new TranslationController(document.body, {
+      // 콘텐츠 스크립트는 저장소를 직접 읽지 않고 백그라운드에서 받아 온다 (SPEC 7.1)
+      scopeSettings: () => sendMessage({ type: "get-scope-settings" }),
+    });
     listenForCommands(controller);
   }
   // 이 파일을 넣는 것은 번역을 시작할 때뿐이다.

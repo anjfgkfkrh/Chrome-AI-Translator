@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TranslationController } from "../../src/content/controller";
 import type { RequestGroup } from "../../src/shared/messages";
+import type { ScopeSettings } from "../../src/shared/storage";
 import { uppercase } from "../helpers/mock-translator";
 import { createPort, installChromeMock } from "./chrome-mock";
 
@@ -578,5 +579,350 @@ describe("페이지를 새로 읽지 않는 사이트의 페이지 이동 (SPEC 
     expect(translateMessage(1).newTurn).toBe(false);
     expect(translateMessage(1).log.id).toBe(translateMessage(0).log.id);
     history.replaceState(null, "", "/");
+  });
+});
+
+/** 요소의 화면 위치를 정한다 (jsdom 창: 1024 x 768). 정하지 않은 요소는 크기 0이라 숨음이다. */
+function place(element: Element, top: number): void {
+  vi.spyOn(element, "getBoundingClientRect").mockReturnValue({
+    x: 0, y: top, top, left: 0, right: 300, bottom: top + 20, width: 300, height: 20, toJSON: () => ({}),
+  } as DOMRect);
+}
+
+/** 화면 안·먼 곳·숨음 문단 하나씩 (문서 순서도 이대로) */
+function positionedPage(): Record<"screen" | "far" | "hidden", HTMLElement> {
+  document.body.innerHTML = `<p id="screen">On screen</p><p id="far">Far away</p><p id="hidden">Hidden text</p>`;
+  const get = (id: string) => document.getElementById(id)!;
+  place(get("screen"), 100);
+  place(get("far"), 5000);
+  return { screen: get("screen"), far: get("far"), hidden: get("hidden") };
+}
+
+/** 테스트용 가짜 IntersectionObserver (jsdom에는 없다) */
+class FakeObserver {
+  static instances: FakeObserver[] = [];
+  readonly callback: IntersectionObserverCallback;
+  readonly targets = new Set<Element>();
+
+  constructor(callback: IntersectionObserverCallback) {
+    this.callback = callback;
+    FakeObserver.instances.push(this);
+  }
+
+  observe(target: Element): void {
+    this.targets.add(target);
+  }
+
+  unobserve(target: Element): void {
+    this.targets.delete(target);
+  }
+
+  disconnect(): void {
+    this.targets.clear();
+  }
+
+  enter(blocks: Element[]): void {
+    const entries = blocks.map(
+      (target) =>
+        ({ target, isIntersecting: true, boundingClientRect: { width: 10, height: 10 } }) as unknown as IntersectionObserverEntry,
+    );
+    this.callback(entries, this as unknown as IntersectionObserver);
+  }
+}
+
+function latestObserver(): FakeObserver {
+  return FakeObserver.instances.at(-1)!;
+}
+
+describe("번역 범위 설정 (설계 3절, 5.5, 6절)", () => {
+  const NEAR: ScopeSettings = { translationScope: "near", splitFirstScreen: true, pretranslateHidden: false };
+
+  function scopedController(settings: () => Promise<ScopeSettings>): TranslationController {
+    const controller = new TranslationController(document.body, { scopeSettings: settings });
+    controllers.push(controller);
+    return controller;
+  }
+
+  function translateMessage(port: number) {
+    return ports[port]!.posted.find((message) => message.type === "translate");
+  }
+
+  /** 요청 그룹 id → 첫 세그먼트 */
+  function textOf(port: number, id: string): string {
+    return translateMessage(port).groups.find((group: RequestGroup) => group.id === id).segments[0];
+  }
+
+  /** 요청 그룹 중 texts에 든 것만 대문자로 돌려주고 끝낸다. */
+  function answer(port: number, texts: string[]): void {
+    const groups = translateMessage(port).groups.filter((group: RequestGroup) => texts.includes(group.segments[0]!));
+    ports[port]!.receive({ type: "results", groups: uppercase(groups) });
+    ports[port]!.receive({ type: "done", failed: 0 });
+  }
+
+  beforeEach(() => {
+    FakeObserver.instances = [];
+    vi.stubGlobal("IntersectionObserver", FakeObserver);
+  });
+
+  afterEach(() => {
+    // chrome 목은 beforeEach에서 다시 넣는다.
+    vi.unstubAllGlobals();
+  });
+
+  it("범위 설정 함수가 없으면 보내는 메시지에 범위 정보가 없다", () => {
+    positionedPage();
+    void newController().translate();
+
+    const message = translateMessage(0);
+    expect(message).not.toHaveProperty("screenIds");
+    expect(message).not.toHaveProperty("cacheOnlyIds");
+    expect(message.groups).toHaveLength(3);
+  });
+
+  it("translate()·retranslate() 때마다 설정을 받아 오고, 메시지에 screenIds·cacheOnlyIds를 싣는다", async () => {
+    positionedPage();
+    const settings = vi.fn(async () => NEAR);
+    const controller = scopedController(settings);
+
+    const first = controller.translate();
+    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    expect(settings).toHaveBeenCalledTimes(1);
+    const message = translateMessage(0);
+    expect(message.screenIds.map((id: string) => textOf(0, id))).toEqual(["On screen"]);
+    expect(message.cacheOnlyIds.map((id: string) => textOf(0, id))).toEqual(["Far away", "Hidden text"]);
+    answer(0, ["On screen"]);
+    await first;
+
+    await controller.retranslate();
+    await vi.waitFor(() => expect(ports).toHaveLength(2));
+    expect(settings).toHaveBeenCalledTimes(2);
+    expect(translateMessage(1)).toMatchObject({ newTurn: true, retranslate: true });
+    expect(translateMessage(1).screenIds).toHaveLength(1);
+    expect(translateMessage(1).cacheOnlyIds).toHaveLength(2);
+  });
+
+  it("설정을 받아 오지 못하면 기본값(near)으로 번역한다", async () => {
+    positionedPage();
+    const controller = scopedController(async () => {
+      throw new Error("no receiver");
+    });
+
+    void controller.translate();
+    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    expect(translateMessage(0).cacheOnlyIds).toHaveLength(2);
+  });
+
+  it("translate()를 부른 직후부터(설정을 기다리는 동안 포함) 번역 중이다", async () => {
+    positionedPage();
+    let resolve!: (settings: ScopeSettings) => void;
+    const controller = scopedController(() => new Promise((r) => (resolve = r)));
+
+    void controller.translate();
+    expect(controller.state().status).toBe("translating");
+    expect(ports).toHaveLength(0);
+
+    resolve(NEAR);
+    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    expect(controller.state().status).toBe("translating");
+  });
+
+  it("설정을 기다리는 사이 원문 보기가 오면 그 번역은 시작하지 않는다", async () => {
+    positionedPage();
+    let resolve!: (settings: ScopeSettings) => void;
+    const controller = scopedController(() => new Promise((r) => (resolve = r)));
+
+    const translating = controller.translate();
+    await controller.showOriginal();
+    expect(controller.state().status).toBe("original");
+    resolve(NEAR);
+    await translating;
+
+    expect(ports).toHaveLength(0);
+    expect(controller.state().status).toBe("original");
+  });
+
+  it("진행률 전체 = 요청 그룹 − 캐시만 찾을 그룹 + 캐시에서 찾은 그룹", async () => {
+    positionedPage();
+    const controller = scopedController(async () => NEAR);
+
+    const translating = controller.translate();
+    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    expect(controller.state().progress).toEqual({ done: 0, total: 1 });
+
+    answer(0, ["On screen", "Far away"]);
+    await translating;
+
+    expect(controller.state()).toMatchObject({ status: "translated", progress: { done: 2, total: 2 } });
+    expect(document.body.textContent).toBe("ON SCREENFAR AWAYHidden text");
+  });
+
+  it("숨은 텍스트 미리 번역의 두 번째 요청은 같은 실행이라 newTurn이 false다", async () => {
+    positionedPage();
+    const controller = scopedController(async () => ({ ...NEAR, pretranslateHidden: true }));
+
+    const translating = controller.translate();
+    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    expect(translateMessage(0).newTurn).toBe(true);
+    answer(0, ["On screen"]);
+
+    await vi.waitFor(() => expect(ports).toHaveLength(2));
+    expect(controller.state().status).toBe("translating");
+    const second = translateMessage(1);
+    expect(second).toMatchObject({ newTurn: false, retranslate: false });
+    expect(second.log.id).toBe(translateMessage(0).log.id);
+    expect(second.groups.map((group: RequestGroup) => group.segments[0])).toEqual(["Hidden text"]);
+    expect(second).not.toHaveProperty("screenIds");
+    expect(second).not.toHaveProperty("cacheOnlyIds");
+    answer(1, ["Hidden text"]);
+    await translating;
+
+    expect(controller.state().status).toBe("translated");
+  });
+});
+
+describe("화면에 다가온 블록 (설계 5.2)", () => {
+  const NEAR: ScopeSettings = { translationScope: "near", splitFirstScreen: true, pretranslateHidden: false };
+
+  function translateMessage(port: number) {
+    return ports[port]!.posted.find((message) => message.type === "translate");
+  }
+
+  function answerAll(port: number): void {
+    ports[port]!.receive({ type: "results", groups: uppercase(translateMessage(port).groups) });
+    ports[port]!.receive({ type: "done", failed: 0 });
+  }
+
+  /** 화면 안만 번역하고 먼 곳·숨음은 캐시에서 못 찾은 상태 */
+  async function translatedNear(): Promise<{ controller: TranslationController; far: HTMLElement }> {
+    const { far } = positionedPage();
+    const controller = new TranslationController(document.body, { scopeSettings: async () => NEAR });
+    controllers.push(controller);
+    const translating = controller.translate();
+    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    const screen = translateMessage(0).groups.filter((group: RequestGroup) => group.segments[0] === "On screen");
+    ports[0]!.receive({ type: "results", groups: uppercase(screen) });
+    ports[0]!.receive({ type: "done", failed: 0 });
+    await translating;
+    return { controller, far };
+  }
+
+  beforeEach(() => {
+    FakeObserver.instances = [];
+    vi.stubGlobal("IntersectionObserver", FakeObserver);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("다가온 블록은 같은 기록 건, newTurn: false로 요청한다", async () => {
+    const { controller, far } = await translatedNear();
+    expect([...latestObserver().targets]).toContain(far);
+
+    latestObserver().enter([far]);
+
+    await vi.waitFor(() => expect(ports).toHaveLength(2));
+    const message = translateMessage(1);
+    expect(message).toMatchObject({ newTurn: false, retranslate: false });
+    expect(message.log.id).toBe(translateMessage(0).log.id);
+    expect(message.groups.map((group: RequestGroup) => group.segments[0])).toEqual(["Far away"]);
+    expect(message.cacheOnlyIds).toBeUndefined();
+    answerAll(1);
+    await vi.waitFor(() => expect(controller.state().status).toBe("translated"));
+    expect(far.textContent).toBe("FAR AWAY");
+  });
+
+  it("다시 번역 뒤 다가온 블록은 retranslate: true, 다음 translate()나 원문 보기 뒤면 false다", async () => {
+    const { controller, far } = await translatedNear();
+
+    await controller.retranslate();
+    await vi.waitFor(() => expect(ports).toHaveLength(2));
+    const screen = translateMessage(1).groups.filter((group: RequestGroup) => group.segments[0] === "On screen");
+    ports[1]!.receive({ type: "results", groups: uppercase(screen) });
+    ports[1]!.receive({ type: "done", failed: 0 });
+    await vi.waitFor(() => expect(controller.state().status).toBe("translated"));
+
+    latestObserver().enter([far]);
+    await vi.waitFor(() => expect(ports).toHaveLength(3));
+    expect(translateMessage(2)).toMatchObject({ newTurn: false, retranslate: true });
+    expect(translateMessage(2).log.id).toBe(translateMessage(1).log.id);
+    // 결과 없이 끝내 먼 곳 블록은 아직 번역문이 없다.
+    ports[2]!.receive({ type: "done", failed: 0 });
+    await vi.waitFor(() => expect(controller.state().status).toBe("translated"));
+
+    // 다음 translate(): 다시 분류해 먼 곳을 감시하고, 다가온 블록에는 retranslate를 붙이지 않는다.
+    void controller.translate();
+    await vi.waitFor(() => expect(ports).toHaveLength(4));
+    expect(translateMessage(3)).toMatchObject({ newTurn: true, retranslate: false });
+    ports[3]!.receive({ type: "done", failed: 0 });
+    await vi.waitFor(() => expect(controller.state().status).toBe("translated"));
+    latestObserver().enter([far]);
+    await vi.waitFor(() => expect(ports).toHaveLength(5));
+    expect(translateMessage(4)).toMatchObject({ newTurn: false, retranslate: false });
+  });
+
+  it("다시 번역 뒤 원문 보기를 하면 다시 번역 표시를 끈다", async () => {
+    const { controller, far } = await translatedNear();
+
+    await controller.retranslate();
+    await vi.waitFor(() => expect(ports).toHaveLength(2));
+    ports[1]!.receive({ type: "done", failed: 0 });
+    await vi.waitFor(() => expect(controller.state().status).toBe("translated"));
+
+    await controller.showOriginal();
+    // 원문 보기 중에는 다가와도 번역하지 않는다.
+    latestObserver().enter([far]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(ports).toHaveLength(2);
+
+    void controller.translate();
+    await vi.waitFor(() => expect(ports).toHaveLength(3));
+    expect(translateMessage(2)).toMatchObject({ newTurn: true, retranslate: false });
+  });
+
+  it("원문 보기 중에는 다가온 블록을 번역하지 않는다", async () => {
+    const { controller, far } = await translatedNear();
+    const observer = latestObserver();
+    // 원문 보기로 바뀌기 직전에 들어와 알리기를 기다리던 블록
+    observer.enter([far]);
+    await controller.showOriginal();
+
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(ports).toHaveLength(1);
+  });
+
+  it("dispose()하면 감시를 멈춘다", async () => {
+    const { controller } = await translatedNear();
+    expect(latestObserver().targets.size).toBeGreaterThan(0);
+
+    controller.dispose();
+
+    expect(latestObserver().targets.size).toBe(0);
+  });
+
+  it("번역 전체 오류(fail)가 나면 감시를 멈춘다", async () => {
+    positionedPage();
+    const controller = new TranslationController(document.body, { scopeSettings: async () => NEAR });
+    controllers.push(controller);
+    const translating = controller.translate();
+    await vi.waitFor(() => expect(ports).toHaveLength(1));
+    expect(latestObserver().targets.size).toBeGreaterThan(0);
+
+    ports[0]!.receive({ type: "error", message: "API 키를 확인하세요.", needsSettings: true });
+    await translating;
+
+    expect(controller.state().status).toBe("error");
+    expect(latestObserver().targets.size).toBe(0);
+  });
+
+  it("확장과 끊긴 뒤 다가오면 요청하지 않고 감시를 멈춘다", async () => {
+    const { far } = await translatedNear();
+    (chrome.runtime as { id?: string }).id = undefined;
+
+    latestObserver().enter([far]);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    expect(ports).toHaveLength(1);
+    expect(latestObserver().targets.size).toBe(0);
   });
 });
