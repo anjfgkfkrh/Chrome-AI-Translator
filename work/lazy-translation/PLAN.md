@@ -11,8 +11,8 @@
 |---|---|---|---|---|---|---|
 | L1-scope-settings | 세 설정 저장과 콘텐츠 스크립트용 설정 받아 오기 메시지 | storage·background 단위 테스트 추가분 통과, 검사 명령 통과 | Sonnet / medium | 없음 | 통과 | 1 |
 | L2-background-batches | 화면 안 배치 분리·나누기, `Limiter` 우선순위, 캐시만 찾기 | translator·background 단위 테스트 추가분 통과, 검사 명령 통과 | Sonnet / medium | L1 | 통과 | 1 |
-| L3-block-position | 블록 분류(화면 안·근처·먼 곳·숨음)와 그룹의 블록 요소 | collect 단위 테스트 추가분 통과, 검사 명령 통과 | Sonnet / medium | 없음 | 진행 | 1 |
-| L4-viewport-watcher | `IntersectionObserver` 감시와 150ms 모으기 모듈 | viewport 단위 테스트 통과, 검사 명령 통과 | Sonnet / medium | 없음 | 대기 | 0 |
+| L3-block-position | 블록 분류(화면 안·근처·먼 곳·숨음)와 그룹의 블록 요소 | collect 단위 테스트 추가분 통과, 검사 명령 통과 | Sonnet / medium | 없음 | 통과 | 1 |
+| L4-viewport-watcher | `IntersectionObserver` 감시와 150ms 모으기 모듈 | viewport 단위 테스트 통과, 검사 명령 통과 | Sonnet / medium | 없음 | 진행 | 1 |
 | L5-page-translator | `PageTranslator`의 범위별 요청·캐시만 찾기·감시 | page-translator 단위 테스트 추가분 통과, 기존 테스트 기대값 그대로, 검사 명령 통과 | Sonnet / medium | L1, L3, L4 | 대기 | 0 |
 | L6-controller | 컨트롤러·진입점: 설정 받아 오기, 메시지 필드, 진행률, 스크롤 요청 | controller 단위 테스트 추가분 통과, 검사 명령 통과 | Sonnet / medium | L2, L5 | 대기 | 0 |
 | L7-options | 옵션 페이지 고급 설정의 세 항목 | 새 E2E `tests/e2e/scope-options.spec.ts` 통과, 검사 명령 통과 | Sonnet / medium | L1 | 대기 | 0 |
