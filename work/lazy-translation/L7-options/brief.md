@@ -6,7 +6,7 @@
 
 ## 완료 조건
 - 새 `tests/e2e/scope-options.spec.ts` 통과: 처음 열면 기본값(화면 근처, 나눠 보내기 켬, 미리 번역 끔)이 보임 / 바꾸고 "저장"하면 저장소에 바뀐 값만 들어감 / 다시 열면 저장한 값이 보임 / 기본값으로 되돌려 저장하면 저장값이 지워짐
-- `npm run test:e2e -- tests/e2e/scope-options.spec.ts tests/e2e/m1.spec.ts tests/e2e/openrouter.spec.ts tests/e2e/quality.spec.ts` 통과 (저장소 전체를 비교하는 기존 테스트)
+- `npm run test:e2e -- tests/e2e/scope-options.spec.ts tests/e2e/m1.spec.ts tests/e2e/openrouter.spec.ts:26 tests/e2e/quality.spec.ts:22` 통과 (옵션 페이지에서 저장소 전체를 비교하는 기존 테스트만. 웹 페이지를 번역하는 `openrouter.spec.ts:100`, `quality.spec.ts:54`·`:84`·`:108`은 L6 커밋부터 요청 수가 늘어 실패하며 L8이 맞춘다. 이 작업에서는 고치지도 돌리지도 않는다)
 - `npm run typecheck && npm test` 통과
 
 ## 수정 가능 범위
@@ -38,6 +38,9 @@
 
 ## 알려진 함정
 - npm 캐시 폴더 권한 문제로 `npm install`이 EACCES로 실패할 수 있다. 설치가 필요하면 `--cache`를 작업 폴더 밖 임시 폴더로 준다. 설치 없이 되면 하지 않는다.
+- Playwright 브라우저(chromium-1248)는 진단 때 설치했다(`npx playwright install chromium`). 샌드박스 안에서 E2E가 돈다. 다시 "Executable doesn't exist"가 나오면 설치하지 말고 보고한다.
+- 시도 1의 구현(`options.html`·`options.ts`·`options.css`·`scope-options.spec.ts`)이 작업 트리에 남아 있으면 그대로 써도 된다. 진단 때 돌려 보니 `scope-options.spec.ts` 2건, `m1.spec.ts`, `openrouter.spec.ts:26`, `quality.spec.ts:22`가 통과했고 typecheck·단위 테스트도 통과로 보고됐다. 브리프와 맞는지 확인하고 검사를 다시 돌린 뒤 커밋한다.
+- 진단(2026-12-02, 시도 1, sonnet/medium): 외부 문제 — Playwright 브라우저가 설치돼 있지 않아 E2E가 하나도 뜨지 않았다(진단 때 설치함). 함께 완료 조건의 E2E 명령이 L8 전까지 실패하는 번역 테스트를 포함하고 있어 옵션 페이지 테스트로 좁혔다 → 외부 문제
 
 ## 상위로 올릴 조건
 기본 규칙(범위 밖·기대값 변경·두 번 고쳐도 남는 오류는 보고)
