@@ -195,7 +195,7 @@ raw = "  Get started  " → lead="  ", core="Get started", tail="  "
 ### 4.11 페이지 내 알림
 - 오류 시 페이지 오른쪽 아래에 작은 토스트 표시 (Shadow DOM으로 격리해 페이지 스타일과 충돌 방지).
 - 이 토스트는 번역 대상과 MutationObserver에서 제외합니다.
-- 토스트 외에는 페이지 DOM에 아무것도 추가하지 않습니다.
+- 토스트와 원문 찾기 라벨(13장 "원문 찾기: 라벨") 외에는 페이지 DOM에 아무것도 추가하지 않습니다.
 
 ---
 
@@ -369,6 +369,7 @@ interface UsageStats {
 6. **키 없는 모드**: Chrome 내장 온디바이스 번역 API 사용 가능 여부 조사 후 대체 제공업체로 추가.
 7. Chrome 웹 스토어 배포.
 8. **PDF 번역**: 확장 안의 pdf.js 뷰어로 PDF를 번역. (2026-11-01 추가함. 13장 "PDF 번역")
+9. **원문 찾기**: 번역문을 Option+드래그해 위치 이동 없이 원문 용어를 확인. (2026-11-02 추가함. 13장 "원문 찾기")
 
 ---
 
@@ -388,6 +389,7 @@ interface UsageStats {
 │   │   ├── index.ts            # 메시지 라우팅, 명령, 컨텍스트 메뉴, 자동 번역 등록
 │   │   ├── translator.ts       # 배치, 동시성, 재시도, 캐시
 │   │   ├── prompt.ts           # 시스템 프롬프트, 요청 JSON 생성, 응답 검증 (제공업체 공통)
+│   │   ├── source-prompt.ts    # 원문 찾기 프롬프트, 응답 검증
 │   │   └── providers/
 │   │       ├── types.ts        # TranslationProvider 인터페이스
 │   │       └── anthropic.ts
@@ -396,11 +398,13 @@ interface UsageStats {
 │   │   ├── collect.ts          # 텍스트 노드 수집, 필터, 그룹화
 │   │   ├── apply.ts            # 교체/복원 (WeakMap)
 │   │   ├── observer.ts         # MutationObserver
+│   │   ├── lookup.ts           # 원문 찾기: Option+드래그 감지, 요청
+│   │   ├── lookup-popup.ts     # 원문 찾기 라벨 (Shadow DOM)
 │   │   └── toast.ts            # Shadow DOM 알림
 │   ├── pdf/    (viewer.html, viewer.css, viewer.ts, pdfjs.ts, source.ts, layout.ts, overlay.ts)
 │   ├── popup/  (popup.html, popup.ts, popup.css)
 │   ├── options/ (options.html, options.ts, options.css)
-│   └── shared/  (messages.ts, storage.ts, hash.ts)
+│   └── shared/  (messages.ts, storage.ts, hash.ts, source-text.ts)
 ├── tests/
 │   ├── unit/
 │   ├── e2e/
@@ -650,9 +654,9 @@ interface UsageStats {
 | 원문 찾기: 표시 | 위치가 바뀌지 않도록 번역문을 교체하지 않고 라벨로 표시. 대응 용어가 있으면 용어만, 1대1 대응이 없으면 원문 문장, 실패·검증 실패·60자 초과면 문단 원문. 재시도 없음 (사용자 결정) | 2.2 |
 | 원문 찾기: 모델 | 번역 품질 설정과 무관하게 현재 제공업체의 Haiku 5.5를 사고 없이 사용. 사용량에는 합산하고 최근 번역 기록에는 남기지 않음. 같은 페이지의 같은 선택은 메모리 결과를 재사용 (사용자 결정) | 4.10, 7.2 |
 | 원문 찾기: 범위 | 여러 문단에 걸친 선택은 시작 문단만 기준. 라벨은 바깥 클릭, Esc, 스크롤로 닫고 안의 글자는 선택 가능 (사용자 결정) | 2.2 |
-| 원문 찾기: 라벨 | 토스트와 같은 방식(Shadow DOM, `UI_ATTRIBUTE`, `documentElement`에 붙임)의 페이지 UI. 텍스트 노드와 페이지 요소는 바꾸지 않으므로 1.2절 원칙을 지킴 | 1.2 |
+| 원문 찾기: 라벨 | 토스트와 같은 방식(Shadow DOM, `UI_ATTRIBUTE`, `documentElement`에 붙임)의 페이지 UI. 텍스트 노드와 페이지 요소는 바꾸지 않으므로 1.2절 원칙을 지킴. 선택 영역 위쪽에 자리가 모자랄 때만 아래쪽에 표시 (구현 중 정함, 보고 후 이의 없음) | 1.2, 4.11 |
 | 원문 찾기: 세부 값 | 요청 제한 시간 15초, 최대 응답 512토큰, 보낼 수 있는 문단 20,000자. 번역되지 않고 남은 글자를 선택해 문단 원문에 그대로 있으면 요청 없이 그 글자를 표시 (사용자 결정) | 2.2 |
-| 원문 찾기: 작업 방식 | 상위 Opus 에이전트가 herdr로 띄운 Sonnet 에이전트가 `docs/superpowers/plans/2026-11-02-term-lookup.md`대로 구현. 이 작업에 한해 `term-lookup` 브랜치에 작업 단위로 커밋하고 push하지 않음 ("커밋은 사용자가 요청할 때만"의 예외). 실제 API는 호출하지 않음. 애매한 사항과 오류는 Sonnet → Opus → 사용자 순으로 보고. 버전 0.4.0, README·GUIDE 갱신 (사용자 결정) | 12 |
+| 원문 찾기: 작업 방식 | 상위 Opus 에이전트가 herdr로 띄운 Sonnet 에이전트가 `docs/superpowers/plans/2026-11-02-term-lookup.md`대로 구현. 이 작업에 한해 `term-lookup` 브랜치에 작업 단위로 커밋하고 push하지 않음 ("커밋은 사용자가 요청할 때만"의 예외). 실제 API는 호출하지 않음. 애매한 사항과 오류는 Sonnet → Opus → 사용자 순으로 보고. 버전 0.4.0, README·GUIDE 갱신 (사용자 결정). 2026-11-02 v0.4.0 배포, 사용자가 실제 사용으로 동작 확인 | 12 |
 
 ### PDF 화면 문구
 | 위치 | 문구 |
