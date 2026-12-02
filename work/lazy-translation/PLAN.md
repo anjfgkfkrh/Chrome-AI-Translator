@@ -16,8 +16,8 @@
 | L5-page-translator | `PageTranslator`의 범위별 요청·캐시만 찾기·감시 | page-translator 단위 테스트 추가분 통과, 기존 테스트 기대값 그대로, 검사 명령 통과 | Sonnet / medium | L1, L3, L4 | 통과 | 1 |
 | L6-controller | 컨트롤러·진입점: 설정 받아 오기, 메시지 필드, 진행률, 스크롤 요청 | controller 단위 테스트 추가분 통과, 검사 명령 통과 | Sonnet / medium | L2, L5 | 통과 | 1 |
 | L7-options | 옵션 페이지 고급 설정의 세 항목 | 새 E2E `tests/e2e/scope-options.spec.ts` 통과, 검사 명령 통과 | Sonnet / medium | L1 | 통과 | 2 |
-| L8-e2e | 화면 근처 번역 E2E와 기존 E2E 맞추기 | `npm run test:e2e` 전체 통과, 검사 명령 통과 | Sonnet / medium | L6, L7 | 진행 | 1 |
-| L9-docs-version | 버전 0.5.0, README·GUIDE 갱신 | 버전 세 곳 0.5.0, 검사 명령 통과 | Sonnet / medium | L8 | 대기 | 0 |
+| L8-e2e | 화면 근처 번역 E2E와 기존 E2E 맞추기 | `npm run test:e2e` 전체 통과, 검사 명령 통과 | Sonnet / medium | L6, L7 | 통과 | 1 |
+| L9-docs-version | 버전 0.5.0, README·GUIDE 갱신 | 버전 세 곳 0.5.0, 검사 명령 통과 | Sonnet / medium | L8 | 진행 | 1 |
 
 ## 사람이 승인한 큰 결정
 - 설계 문서 전체(방식 B, `IntersectionObserver`, 세 설정과 기본값, 진행률·기록 규칙, 범위 제외): 2026-12-02 사용자 승인.
