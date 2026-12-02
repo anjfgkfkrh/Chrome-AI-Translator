@@ -193,6 +193,7 @@ raw = "  Get started  " → lead="  ", core="Get started", tail="  "
 - 단축키 상태 표시 (4.8.1)
 - 사용량 표시 (이번 달 누적 입력·출력 토큰 수, API 응답의 `usage` 필드 합산)
 - 최근 번역 기록 20건 (13장 결정으로 추가)
+- 고급 설정(접힘)의 "번역 범위"·"첫 화면을 나눠 보내 더 빨리 번역"·"숨은 텍스트(메뉴·탭)도 미리 번역" (13장 "화면 근처 번역", v0.5.0. 근거: lazy-translation/L7-options, lazy-translation/L9-docs-version)
 
 ### 4.11 페이지 내 알림
 - 오류 시 페이지 오른쪽 아래에 작은 토스트 표시 (Shadow DOM으로 격리해 페이지 스타일과 충돌 방지).
