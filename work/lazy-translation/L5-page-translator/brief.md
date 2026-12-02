@@ -63,6 +63,7 @@
 ## 알려진 함정
 - jsdom은 `getBoundingClientRect`가 0이라 범위를 주면 모든 블록이 "hidden"이다. 테스트마다 위치를 목으로 정한다.
 - jsdom에는 `IntersectionObserver`가 없다. 감시를 시험할 때는 테스트에서 가짜를 `globalThis`에 넣고 끝나면 지운다.
+- 리뷰(2026-12-02, L4-viewport-watcher): 교차 뒤 알리기 전에 페이지에서 빠진 블록은 `ViewportWatcher`가 조용히 버린다(`onEnter`에도 `prune()`에도 오지 않음). 블록별 감시 목록(`Map`)은 `prune()` 결과만 믿지 말고 `isConnected`가 아닌 블록도 함께 지운다. `onEnter`로 온 블록은 이미 감시가 풀려 있다.
 
 ## 상위로 올릴 조건
 기본 규칙(범위 밖·기대값 변경·두 번 고쳐도 남는 오류는 보고)
