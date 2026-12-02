@@ -352,7 +352,12 @@ chrome.runtime.onConnect.addListener((port) => {
       void handleTranslate(
         port,
         message.groups,
-        { newTurn: message.newTurn === true, retranslate: message.retranslate === true },
+        {
+          newTurn: message.newTurn === true,
+          retranslate: message.retranslate === true,
+          screenIds: idSetOf(message.screenIds),
+          cacheOnlyIds: idSetOf(message.cacheOnlyIds),
+        },
         logInfoOf(message.log),
         controller.signal,
       );
@@ -360,10 +365,23 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 });
 
+/** 문자열 배열이 아니면 없는 것으로 본다. */
+function idSetOf(value: unknown): Set<string> | undefined {
+  if (!Array.isArray(value) || !value.every((id) => typeof id === "string")) return undefined;
+  return new Set(value);
+}
+
+interface TranslateOptions {
+  newTurn: boolean;
+  retranslate: boolean;
+  screenIds?: ReadonlySet<string>;
+  cacheOnlyIds?: ReadonlySet<string>;
+}
+
 async function handleTranslate(
   port: chrome.runtime.Port,
   groups: RequestGroup[],
-  { newTurn, retranslate }: { newTurn: boolean; retranslate: boolean },
+  { newTurn, retranslate, screenIds, cacheOnlyIds }: TranslateOptions,
   log: LogInfo | undefined,
   signal: AbortSignal,
 ): Promise<void> {
@@ -385,7 +403,9 @@ async function handleTranslate(
   // 최근 번역 기록 (SPEC 13장 "최근 번역 기록"): 기록하지 못해도 번역은 계속한다.
   const started = Date.now();
   const stats = new RequestStats();
-  if (log) await beginLog(log, settings, groups.length).catch(warnLog);
+  // 캐시에서만 찾을 그룹은 찾은 것만 센다 (설계 6절). 찾은 수는 끝날 때 전체 수에 더한다.
+  const requested = groups.filter((group) => cacheOnlyIds?.has(group.id) !== true).length;
+  if (log) await beginLog(log, settings, requested).catch(warnLog);
   let end: RequestEnd;
   try {
     const summary = await translateGroups({
@@ -395,6 +415,8 @@ async function handleTranslate(
       groups,
       turn,
       retranslate,
+      screenIds,
+      cacheOnlyIds,
       signal,
       onResults: (results) => {
         stats.delivered += results.length;
@@ -404,7 +426,10 @@ async function handleTranslate(
         stats.addUsage(usage);
         saveUsage(usage);
       },
-      onCacheHits: (count) => (stats.cached += count),
+      onCacheHits: (count, cacheOnlyCount) => {
+        stats.cached += count;
+        stats.cacheOnlyHits += cacheOnlyCount;
+      },
       onRequest: () => stats.requests++,
     });
     const cause =
@@ -420,7 +445,7 @@ async function handleTranslate(
       console.error("[AITranslator] 번역을 멈췄습니다.", err instanceof Error ? err.message : err);
       const message = errorMessage(err, settings.model, "translation", providerName);
       post({ type: "error", message, needsSettings: isKeyError(err), missingKey: false });
-      end = { kind: "error", failed: groups.length - stats.delivered, cause: message };
+      end = { kind: "error", failed: requested - (stats.delivered - stats.cacheOnlyHits), cause: message };
     }
   }
   if (log) await finishLog(log.id, stats, end, Date.now() - started).catch(warnLog);

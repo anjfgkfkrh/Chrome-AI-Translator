@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { monthOf } from "../../src/shared/usage";
-import { echoUppercase, messageResponse, requestBody } from "../helpers/anthropic-mock";
+import { echoUppercase, messageResponse, requestBody, requestedGroups } from "../helpers/anthropic-mock";
 import { CHAT_URL, chatRequestedGroups, chatTranslation, jsonResponse, KEY_URL, stubOpenRouter } from "../helpers/openrouter-mock";
 import { createPort, EXTENSION_ID, installChromeMock } from "./chrome-mock";
 
@@ -1059,6 +1059,106 @@ describe("새로 번역한 것이 없는 건 (SPEC 13장)", () => {
         status: "done",
         active: 0,
         groups: { total: 2, cached: 1, translated: 1, failed: 0 },
+      }),
+    );
+  });
+});
+
+describe("화면 안 그룹과 캐시에서만 찾기 (설계 5.3, 6절)", () => {
+  const log = (id: string) => ({ id, title: "Docs", url: "https://example.com/docs", automatic: false });
+  const entries = () => (chromeMock.storage.translationLog as Record<string, any>[] | undefined) ?? [];
+
+  function translate(message: Record<string, unknown>) {
+    const { port, posted, receive } = createPort(contentScript);
+    chromeMock.onConnect[0]!(port);
+    receive({ type: "translate", newTurn: false, ...message });
+    return posted;
+  }
+
+  async function warm(text: string) {
+    const posted = translate({ groups: [{ id: "w", segments: [text] }] });
+    await vi.waitFor(() => expect(posted.at(-1)).toMatchObject({ type: "done" }));
+  }
+
+  it("메시지의 screenIds·cacheOnlyIds를 번역에 넘긴다. 문자열 배열이 아니면 없는 것으로 본다", async () => {
+    saveKey();
+    const fetchMock = vi.fn<typeof fetch>(echoUppercase);
+    vi.stubGlobal("fetch", fetchMock);
+    await warm("Cached");
+    fetchMock.mockClear();
+
+    const posted = translate({
+      groups: [
+        { id: "a", segments: ["Above"] },
+        { id: "s", segments: ["On screen"] },
+        { id: "c", segments: ["Cached"] },
+        { id: "m", segments: ["Missing"] },
+      ],
+      screenIds: ["s"],
+      cacheOnlyIds: ["c", "m"],
+    });
+    await vi.waitFor(() => expect(posted.at(-1)).toMatchObject({ type: "done", failed: 0 }));
+
+    expect(fetchMock.mock.calls.map(([, init]) => requestedGroups(init).map((g) => g.id))).toEqual([["s"], ["a"]]);
+    expect(posted).toContainEqual({ type: "results", groups: [{ id: "c", segments: ["CACHED"] }] });
+
+    fetchMock.mockClear();
+    const ignored = translate({
+      groups: [
+        { id: "x", segments: ["One"] },
+        { id: "y", segments: ["Two"] },
+      ],
+      screenIds: "y",
+      cacheOnlyIds: [1],
+    });
+    await vi.waitFor(() => expect(ignored.at(-1)).toMatchObject({ type: "done", failed: 0 }));
+    expect(fetchMock.mock.calls.map(([, init]) => requestedGroups(init).map((g) => g.id))).toEqual([["x", "y"]]);
+  });
+
+  it("기록 건의 전체 수는 요청한 그룹과 캐시에서만 찾기에서 찾은 그룹의 합이다", async () => {
+    saveKey();
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(echoUppercase));
+    await warm("Cached");
+
+    translate({
+      groups: [
+        { id: "c", segments: ["Cached"] },
+        { id: "m", segments: ["Missing"] },
+        { id: "n", segments: ["New"] },
+      ],
+      cacheOnlyIds: ["c", "m"],
+      log: log("page"),
+    });
+
+    await vi.waitFor(() =>
+      expect(entries().find((e) => e.id === "page")).toMatchObject({
+        status: "done",
+        groups: { total: 2, cached: 1, translated: 1, failed: 0 },
+      }),
+    );
+  });
+
+  it("번역 전체를 멈춘 오류의 실패 수에는 캐시에서만 찾을 그룹을 세지 않는다", async () => {
+    saveKey();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () => new Response('{"error":{"message":"invalid x-api-key"}}', { status: 401 })),
+    );
+
+    translate({
+      groups: [
+        { id: "h", segments: ["Hello"] },
+        { id: "m", segments: ["Missing"] },
+      ],
+      cacheOnlyIds: ["m"],
+      log: log("bad-key"),
+    });
+
+    await vi.waitFor(() =>
+      expect(entries().find((e) => e.id === "bad-key")).toMatchObject({
+        status: "error",
+        groups: { total: 1, cached: 0, translated: 0, failed: 1 },
       }),
     );
   });

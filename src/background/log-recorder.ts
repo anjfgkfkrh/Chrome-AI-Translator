@@ -10,6 +10,8 @@ import type { TokenUsage } from "../shared/usage";
 /** 요청 하나 동안 모은 숫자 */
 export class RequestStats {
   cached = 0;
+  /** 캐시에서만 찾을 그룹 중 캐시에서 찾은 수 (cached에 포함). 기록 건의 전체 수에 더한다 (설계 6절). */
+  cacheOnlyHits = 0;
   /** 넘긴 그룹 수 (캐시에서 꺼낸 것 포함) */
   delivered = 0;
   requests = 0;
@@ -68,7 +70,7 @@ export function finishLog(id: string, stats: RequestStats, end: RequestEnd, elap
     // 같은 건에 요청이 둘 이상 겹치면(화면 변화로 더 번역) 먼저 끝난 요청으로는 판단하지 않는다.
     const active = Math.max(0, (entry.active ?? 1) - 1);
     const groups = {
-      total: entry.groups.total,
+      total: entry.groups.total + stats.cacheOnlyHits,
       cached: entry.groups.cached + stats.cached,
       translated: entry.groups.translated + (stats.delivered - stats.cached),
       failed: entry.groups.failed + (end.kind === "aborted" ? 0 : end.failed),
