@@ -1,0 +1,23 @@
+time,id,role,stage,task,attempt,model,effort,requests,input,cache_write_5m,cache_write_1h,cache_read,output,max_context,cost_usd,nocache_usd,saved_usd,saved_pct
+2026-12-02 17:35:23,3dc80537-fa8d-45f3-a4d3-96bd899db0ab,plan,lazy-translation,,,claude-opus-5-5,high,31,68,0,150720,3860326,55127,233666,3.0806,17.1470,14.0664,82.0
+2026-12-02 17:37:48,aad74bac5ef74ad5b,work,lazy-translation,work/lazy-translation/L1-scope-settings,1,claude-sonnet-5-5,medium,13,28,65157,0,719690,6836,117382,0.3033,1.6381,1.3348,81.5
+2026-12-02 17:38:58,a0a776b3b0b33bfe9,review,lazy-translation,work/lazy-translation/L1-scope-settings,1,claude-opus-5-5,기본,15,30,67513,0,771426,5244,67515,0.5969,3.4608,2.8639,82.8
+2026-12-02 17:41:43,af38f496be727038c,work,lazy-translation,work/lazy-translation/L2-background-batches,1,claude-sonnet-5-5,medium,23,46,72436,0,1522624,17072,90951,0.5042,3.3609,2.8568,85.0
+2026-12-02 17:43:12,a1da72339098b42f7,review,lazy-translation,work/lazy-translation/L2-background-batches,1,claude-opus-5-5,기본,16,32,63934,0,993146,7803,82455,0.6745,4.3845,3.7100,84.6
+2026-12-02 17:44:15,aa3677599022896e0,work,lazy-translation,work/lazy-translation/L3-block-position,1,claude-sonnet-5-5,medium,11,22,36075,0,498323,5279,54590,0.1929,1.1216,0.9288,82.8
+2026-12-02 17:45:24,a58edaa9903962446,review,lazy-translation,work/lazy-translation/L3-block-position,1,claude-opus-5-5,기본,12,24,45338,0,587242,4764,63859,0.4395,2.6257,2.1862,83.3
+2026-12-02 17:46:53,ad46edfa19563fc8c,work,lazy-translation,work/lazy-translation/L4-viewport-watcher,1,claude-sonnet-5-5,medium,13,26,39081,0,605535,8902,57596,0.2473,1.3783,1.1310,82.1
+2026-12-02 17:48:12,ac5891e5f8965e2f8,review,lazy-translation,work/lazy-translation/L4-viewport-watcher,1,claude-opus-5-5,기본,12,24,49473,0,629566,5765,67994,0.4887,2.8316,2.3429,82.7
+2026-12-02 17:51:56,af9ba2d81f6d69090,work,lazy-translation,work/lazy-translation/L5-page-translator,1,claude-sonnet-5-5,medium,17,36,59512,0,1130130,18827,151008,0.4501,2.5676,2.1175,82.5
+2026-12-02 17:53:29,a8bdab192bcf3f1dc,review,lazy-translation,work/lazy-translation/L5-page-translator,1,claude-opus-5-5,기본,16,32,63395,0,945228,8687,81916,0.6799,4.2084,3.5285,83.8
+2026-12-02 17:56:27,aa1607eebb7fcbf7f,work,lazy-translation,work/lazy-translation/L6-controller,1,claude-sonnet-5-5,medium,17,34,79138,0,1178338,19387,97653,0.5096,2.7089,2.1993,81.2
+2026-12-02 17:58:35,ad1803f86bc635b8c,review,lazy-translation,work/lazy-translation/L6-controller,1,claude-opus-5-5,기본,15,30,64341,0,932351,10134,82862,0.7110,4.1896,3.4786,83.0
+2026-12-02 18:00:28,ae5398a20cb0f1f3a,work,lazy-translation,work/lazy-translation/L7-options,1,claude-sonnet-5-5,medium,20,40,52661,0,1145361,8736,71176,0.3336,2.4835,2.1499,86.6
+2026-12-02 18:03:23,a78b95dc3c285fce3,diagnose,lazy-translation,work/lazy-translation/L7-options,1,claude-opus-5-5,기본,15,30,45365,0,715933,6430,63886,0.4987,3.1739,2.6752,84.3
+2026-12-02 18:04:11,a0598f71ff172413e,work,lazy-translation,work/lazy-translation/L7-options,2,claude-sonnet-5-5,medium,7,14,32409,0,287462,1908,50924,0.1289,0.6589,0.5300,80.4
+2026-12-02 18:05:27,a41f90a89c8d4917a,review,lazy-translation,work/lazy-translation/L7-options,2,claude-opus-5-5,기본,12,24,44999,0,590556,4839,63520,0.4400,2.6391,2.1991,83.3
+2026-12-02 18:13:35,a1272c822e9716e83,work,lazy-translation,work/lazy-translation/L8-e2e,1,claude-sonnet-5-5,medium,25,50,68484,0,1635437,14997,86999,0.4848,3.5579,3.0731,86.4
+2026-12-02 18:17:19,a02c1e8a63339e769,review,lazy-translation,work/lazy-translation/L8-e2e,1,claude-opus-5-5,기본,13,26,71697,0,692222,5459,71699,0.6062,3.1650,2.5587,80.8
+2026-12-02 18:18:33,add0b4b4e47d57b42,work,lazy-translation,work/lazy-translation/L9-docs-version,1,claude-sonnet-5-5,medium,14,28,47052,0,728479,7082,65567,0.2614,1.6219,1.3606,83.9
+2026-12-02 18:19:53,a6ea3929a161ac59d,review,lazy-translation,work/lazy-translation/L9-docs-version,1,claude-opus-5-5,기본,14,28,51619,0,755595,5534,70140,0.5200,3.3396,2.8196,84.4
+2026-12-02 21:02:32,92fb9115-3379-422a-8291-6332ccd4e72e,close,lazy-translation,,,claude-sonnet-5-5,medium,4,8,0,27568,170582,1481,51185,0.1422,0.4111,0.2690,65.4
