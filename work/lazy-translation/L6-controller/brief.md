@@ -51,6 +51,9 @@
 ## 알려진 함정
 - 메시지 객체에 `undefined` 값 필드를 넣지 말고 필드를 빼라(기존 테스트가 메시지를 비교한다).
 - 숨은 텍스트 미리 번역의 두 번째 요청도 같은 실행이라 `running`이 그동안 0이 되지 않는다. 이것이 맞다(요청 중이면 "번역 중").
+- (L5 인계) 범위가 있으면 `PageTranslator`는 `screenIds`를, "near"·"visible"이고 `entered`가 아니면 `cacheOnlyIds`도 빈 배열이어도 항상 넘긴다. 범위를 준 실행에서 이 둘을 메시지에 그대로 싣는다(빈 배열도 "값 있음"). 숨은 텍스트 미리 번역의 두 번째 호출과 범위 없는 실행은 셋째 인자가 없다.
+- (L5 인계) jsdom에는 `IntersectionObserver`가 없어 범위를 주면 먼 곳·숨음 블록이 감시 목록에만 들어가고 다가옴이 오지 않는다. 다가옴을 시험하려면 가짜 `IntersectionObserver`를 `globalThis`에 넣는다(`tests/unit/page-translator.test.ts`의 `FakeObserver` 참고). jsdom `getBoundingClientRect`는 0이라 위치를 목으로 정하지 않으면 모든 블록이 "hidden"이다.
+- (L5 인계) `onEnter`로 온 블록은 이미 감시 목록에서 빠져 있다. 캐시 결과보다 다가옴이 먼저 오면 `entered` 번역이 그 노드를 다시 요청한다(의도된 동작).
 
 ## 상위로 올릴 조건
 기본 규칙(범위 밖·기대값 변경·두 번 고쳐도 남는 오류는 보고) + PDF 뷰어(`src/pdf/`)를 고쳐야 하는 경우
