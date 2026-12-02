@@ -294,6 +294,9 @@ interface Settings {
   cacheIdleTurns: number;           // 기본 10. 최근 몇 턴 동안 쓰이지 않은 번역문을 지울지 (13장 M7 결정)
   maxConcurrentRequests: number;    // 기본 3
   batchMaxNodes: number;            // 기본 100
+  translationScope: "visible" | "near" | "page"; // 기본 near. 번역 범위 (13장 "번역 범위 설정")
+  splitFirstScreen: boolean;        // 기본 true. 첫 화면 나눠 보내기 (13장 "첫 화면 나눠 보내기")
+  pretranslateHidden: boolean;      // 기본 false. 숨은 텍스트 미리 번역 (13장 "숨은 텍스트")
 }
 
 interface TranslationLogEntry {      // key "translationLog": 최근 것이 앞, 20건까지 (13장 결정)
@@ -667,6 +670,7 @@ interface UsageStats {
 | 화면 밖 캐시 | 화면 밖 텍스트라도 캐시에 있으면 바로 넣음 (API 호출 없음). 캐시에 없는 것만 화면에 다가올 때 번역 (사용자 결정) | 4.5, 4.7 |
 | 빠른 스크롤의 순서 | 지금 화면 안 텍스트의 요청은 기다리는 다른 요청(미리 번역·숨은 텍스트)보다 먼저 보냄 (사용자 결정) | 4.5 |
 | 화면 근처 번역: 설정 위치 | 세 설정은 옵션 페이지 "고급 설정"(접힌 부분)에 둠 (사용자 결정) | 4.10 |
+| 화면 근처 번역: 설정 저장과 전달 | 세 설정은 `Settings`의 `translationScope`·`splitFirstScreen`·`pretranslateHidden`이며 기본값인 항목은 저장소에서 지움. 콘텐츠 스크립트는 저장소를 읽지 않고 `get-scope-settings` 메시지로 이 세 값만 받음(키 등 다른 설정은 담지 않음). 이 메시지는 확장 페이지 검사 앞에서 처리해 보낸 곳을 가리지 않음 (설계자 결정, 근거: lazy-translation/L1-scope-settings) | 6, 7.1 |
 | 화면 근처 번역: 세부 | 진행률은 PDF와 같이 지금까지 요청한 것 기준 "번역 중… {완료}/{전체}", 요청 중인 것이 없으면 "번역 완료". 화면에 다가온 블록은 약 150ms 모아 한 번에 요청. 페이지가 새로 넣은 텍스트도 화면 근처일 때만 번역(화면 밖은 캐시만 확인). 스크롤로 더 번역한 것은 최근 번역 기록의 같은 건에 더함. "이 품질로 다시 번역"과 원문 보기 후 번역도 화면 근처만 새로 요청. 이미 보낸 요청은 취소하지 않음. 따로 스크롤되는 영역(사이드바 등)은 미리 번역하지 않고 보일 때 번역(알려진 한계). 기존 E2E 중 페이지 전체 번역을 기대하는 것은 "페이지 전체" 설정으로 돌리고 기대값은 바꾸지 않음. 버전 0.5.0, SPEC·GUIDE·README 갱신, 가이드 PDF·배포 zip은 만들지 않음 (사용자 결정) | 4.5, 4.6, 12 |
 | 화면 근처 번역: 작업 방식 | agentflow로 진행 (`/agentflow:plan lazy-translation`). 브랜치 `af/lazy-translation`, push 없음. agentflow가 만드는 `docs/SPEC.md`에는 "루트 SPEC.md를 따른다"는 한 줄만 두고 결정은 계속 이 13장에 기록 (사용자 결정) | 12 |
 
