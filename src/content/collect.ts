@@ -53,9 +53,14 @@ export interface Group {
   units: TextUnit[];
   /** 블록 안에 번역하지 않는 텍스트(코드, URL, 숫자, 문장 부호 등)가 끼어 있을 때 블록 전체 텍스트 (SPEC 13장) */
   context?: string;
-  /** 수집할 때 블록이 화면 안에 있었는지. 보이는 그룹부터 번역한다 (SPEC 4.5, 13장 "보이는 영역 우선"). */
-  visible: boolean;
+  /** 수집할 때 블록의 위치 분류. 화면 안 그룹부터 번역한다 (SPEC 4.5, 13장 "보이는 영역 우선"). */
+  position: BlockPosition;
+  /** 그룹을 만든 블록 요소 */
+  block: Element;
 }
+
+/** 블록 위치 분류: 화면 안, 화면 위아래 근처, 먼 곳, 숨음(너비나 높이 0) */
+export type BlockPosition = "screen" | "near" | "far" | "hidden";
 
 let lastGroupId = 0;
 
@@ -63,7 +68,7 @@ let lastGroupId = 0;
  * root 아래 텍스트 노드를 모아 가장 가까운 블록 조상 단위로 묶는다. 그룹과 그룹 안의 노드는 문서 순서를 따른다.
  * isHandled가 true를 돌려주는 노드(이미 번역한 노드 등)는 다시 모으지 않는다.
  */
-export function collectGroups(root: Element, isHandled?: (node: Text) => boolean): Group[] {
+export function collectGroups(root: Element, isHandled?: (node: Text) => boolean, nearScreens = 0): Group[] {
   const states = new Map<Element, ElementState>();
   const boundaries = new Map<Element, boolean>();
   const blocks = new Map<Element, BlockText>();
@@ -89,7 +94,7 @@ export function collectGroups(root: Element, isHandled?: (node: Text) => boolean
     const { lead, core, tail } = splitWhitespace(value);
     if (!state.keep && !state.translateNo && !isHandled?.(text) && !shouldSkip(core)) {
       if (!block.group) {
-        block.group = { id: `g${++lastGroupId}`, units: [], visible: false };
+        block.group = { id: `g${++lastGroupId}`, units: [], position: "hidden", block: blockElement };
         groups.push(block.group);
       }
       block.lastUnit = { node: text, value, lead, core, tail, after: "" };
@@ -104,7 +109,7 @@ export function collectGroups(root: Element, isHandled?: (node: Text) => boolean
   for (const [element, block] of blocks) {
     if (!block.group) continue;
     if (block.hasGap) block.group.context = block.pieces.join("").replace(/\s+/g, " ").trim();
-    block.group.visible = isOnScreen(element);
+    block.group.position = positionOf(element, nearScreens);
   }
   return groups;
 }
@@ -113,7 +118,11 @@ export function collectGroups(root: Element, isHandled?: (node: Text) => boolean
  * 페이지가 새로 넣거나 바꾼 노드가 속한 블록만 다시 모은다 (SPEC 4.6, 13장 "동적 콘텐츠").
  * 블록 전체를 모으므로 문맥(context)도 블록 단위로 맞고, 이미 번역한 노드는 isHandled로 건너뛴다.
  */
-export function collectGroupsAround(nodes: Iterable<Node>, isHandled?: (node: Text) => boolean): Group[] {
+export function collectGroupsAround(
+  nodes: Iterable<Node>,
+  isHandled?: (node: Text) => boolean,
+  nearScreens = 0,
+): Group[] {
   const boundaries = new Map<Element, boolean>();
   const blocks = new Set<Element>();
   for (const node of nodes) {
@@ -122,14 +131,23 @@ export function collectGroupsAround(nodes: Iterable<Node>, isHandled?: (node: Te
   }
   // 다른 블록 안에 든 블록은 바깥 블록을 모을 때 함께 모인다.
   const roots = [...blocks].filter((block) => ![...blocks].some((other) => other !== block && other.contains(block)));
-  return roots.flatMap((root) => collectGroups(root, isHandled));
+  return roots.flatMap((root) => collectGroups(root, isHandled, nearScreens));
 }
 
-function isOnScreen(element: Element): boolean {
+/**
+ * 요소의 위치 분류. 너비나 높이가 0이면 hidden, 화면과 겹치면 screen,
+ * 화면 위아래로 nearScreens 화면 높이 안에 있고 가로로 화면과 겹치면 near, 그 밖은 far.
+ */
+export function positionOf(element: Element, nearScreens: number): BlockPosition {
   const view = element.ownerDocument.defaultView;
   const rect = element.getBoundingClientRect();
-  if (!view || rect.width === 0 || rect.height === 0) return false;
-  return rect.bottom > 0 && rect.right > 0 && rect.top < view.innerHeight && rect.left < view.innerWidth;
+  if (!view || rect.width === 0 || rect.height === 0) return "hidden";
+  const h = view.innerHeight;
+  const w = view.innerWidth;
+  if (rect.bottom > 0 && rect.right > 0 && rect.top < h && rect.left < w) return "screen";
+  const m = nearScreens * h;
+  if (rect.bottom > -m && rect.top < h + m && rect.right > 0 && rect.left < w) return "near";
+  return "far";
 }
 
 interface BlockText {

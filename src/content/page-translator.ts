@@ -40,7 +40,7 @@ export class PageTranslator {
     const showRemembered = this.replacer.showTranslations();
     const isHandled = (node: Text) => this.pending.has(node) || this.replacer.isTracking(node);
     const collected = changed ? collectGroupsAround(changed, isHandled) : collectGroups(this.root, isHandled);
-    const groups = [...collected.filter((group) => group.visible), ...collected.filter((group) => !group.visible)];
+    const groups = [...collected.filter((group) => group.position === "screen"), ...collected.filter((group) => group.position !== "screen")];
     if (groups.length === 0) {
       await showRemembered;
       return;

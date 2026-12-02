@@ -4,6 +4,7 @@ import {
   collectGroupsAround,
   isMostlyKorean,
   looksLikeAddress,
+  positionOf,
   splitWhitespace,
   UI_ATTRIBUTE,
 } from "../../src/content/collect";
@@ -218,12 +219,77 @@ function placeOnScreen(element: Element, top: number): void {
 }
 
 describe("collectGroups: 보이는 영역 (SPEC 4.5)", () => {
-  it("블록이 화면 안에 있으면 visible이다", () => {
+  it("블록이 화면 안에 있으면 screen이다", () => {
     document.body.innerHTML = `<p id="a">On screen</p><p id="b">Below the fold</p><p id="c">No layout</p>`;
     placeOnScreen(document.getElementById("a")!, 10);
     placeOnScreen(document.getElementById("b")!, 5_000);
 
-    expect(collectGroups(document.body).map((group) => group.visible)).toEqual([true, false, false]);
+    expect(collectGroups(document.body).map((group) => group.position)).toEqual(["screen", "far", "hidden"]);
+  });
+
+  it("그룹의 block은 그룹을 만든 블록 요소다", () => {
+    document.body.innerHTML = `<div id="d"><p id="p">Hello <b>world</b></p><span>Loose text</span></div>`;
+
+    const groups = collectGroups(document.body);
+
+    expect(groups.map((group) => group.block)).toEqual([document.getElementById("p"), document.getElementById("d")]);
+  });
+
+  it("collectGroups는 nearScreens를 positionOf에 넘긴다", () => {
+    document.body.innerHTML = `<p id="a">Just below</p>`;
+    place(document.getElementById("a")!, { top: innerHeight + 10, height: 20 });
+
+    expect(collectGroups(document.body).map((group) => group.position)).toEqual(["far"]);
+    expect(collectGroups(document.body, undefined, 1).map((group) => group.position)).toEqual(["near"]);
+  });
+});
+
+/** 요소의 화면 위치를 직접 정한다. */
+function place(element: Element, box: { top: number; height: number; left?: number; width?: number }): void {
+  const left = box.left ?? 0;
+  const width = box.width ?? 200;
+  vi.spyOn(element, "getBoundingClientRect").mockReturnValue({
+    x: left, y: box.top, top: box.top, left, right: left + width, bottom: box.top + box.height,
+    width, height: box.height, toJSON: () => ({}),
+  } as DOMRect);
+}
+
+describe("positionOf (블록 위치 분류)", () => {
+  function positionAt(box: { top: number; height: number; left?: number; width?: number }, nearScreens: number) {
+    const element = document.createElement("p");
+    document.body.replaceChildren(element);
+    place(element, box);
+    return positionOf(element, nearScreens);
+  }
+
+  it("너비나 높이가 0이면 hidden이다", () => {
+    expect(positionAt({ top: 10, height: 0 }, 0)).toBe("hidden");
+    expect(positionAt({ top: 10, height: 20, width: 0 }, 1)).toBe("hidden");
+  });
+
+  it.each([
+    ["화면 위 끝에 걸침", -19, "screen"],
+    ["화면 위 끝에 닿기만 함", -20, "far"],
+    ["화면 아래 끝에 걸침", innerHeight - 1, "screen"],
+    ["화면 아래 끝에 닿기만 함", innerHeight, "far"],
+  ])("여백 0: %s → %s", (_name, top, expected) => {
+    expect(positionAt({ top, height: 20 }, 0)).toBe(expected);
+  });
+
+  it.each([
+    ["화면 위 끝에 걸침", -19, "screen"],
+    ["위로 한 화면 거리 바로 안", -innerHeight - 19, "near"],
+    ["위로 한 화면 거리 바로 밖", -innerHeight - 20, "far"],
+    ["화면 아래 끝에 닿기만 함", innerHeight, "near"],
+    ["아래로 한 화면 거리 바로 안", 2 * innerHeight - 1, "near"],
+    ["아래로 한 화면 거리 바로 밖", 2 * innerHeight, "far"],
+  ])("한 화면: %s → %s", (_name, top, expected) => {
+    expect(positionAt({ top, height: 20 }, 1)).toBe(expected);
+  });
+
+  it("세로로 근처여도 가로로 화면 밖이면 far다", () => {
+    expect(positionAt({ top: innerHeight + 10, height: 20, left: innerWidth }, 1)).toBe("far");
+    expect(positionAt({ top: innerHeight + 10, height: 20, left: -200 }, 1)).toBe("far");
   });
 });
 
