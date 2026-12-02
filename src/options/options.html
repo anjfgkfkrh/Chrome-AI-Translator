@@ -55,6 +55,20 @@
           <div class="row">
             <input id="max-tokens" type="number" min="1000" max="128000" step="1" aria-describedby="max-tokens-hint" />
           </div>
+          <label for="scope">번역 범위</label>
+          <div class="row">
+            <select id="scope">
+              <option value="visible">보이는 화면만</option>
+              <option value="near">화면 근처 (위아래 한 화면)</option>
+              <option value="page">페이지 전체 (예전 방식)</option>
+            </select>
+          </div>
+          <div class="row">
+            <label class="check"><input id="split-first-screen" type="checkbox" /> 첫 화면을 나눠 보내 더 빨리 번역</label>
+          </div>
+          <div class="row">
+            <label class="check"><input id="pretranslate-hidden" type="checkbox" /> 숨은 텍스트(메뉴·탭)도 미리 번역</label>
+          </div>
         </details>
         <div class="row">
           <button id="test" type="button">연결 테스트</button>

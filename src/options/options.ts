@@ -24,7 +24,9 @@ import {
   setModel,
   setProvider,
   setQualityTier,
+  setScopeSettings,
   setTranslationOptions,
+  type TranslationScope,
 } from "../shared/storage";
 import { getTranslationLog, logDetails, logSummary, TRANSLATION_LOG_KEY } from "../shared/translation-log";
 import { getUsage, isEmptyUsage, USAGE_KEY } from "../shared/usage";
@@ -42,6 +44,9 @@ const customModelInput = element<HTMLInputElement>("#custom-model");
 const customModelList = element<HTMLDataListElement>("#custom-model-list");
 const modeSelect = element<HTMLSelectElement>("#mode");
 const maxTokensInput = element<HTMLInputElement>("#max-tokens");
+const scopeSelect = element<HTMLSelectElement>("#scope");
+const splitFirstScreenInput = element<HTMLInputElement>("#split-first-screen");
+const pretranslateHiddenInput = element<HTMLInputElement>("#pretranslate-hidden");
 const testButton = element<HTMLButtonElement>("#test");
 const saveButton = element<HTMLButtonElement>("#save");
 const status = element<HTMLParagraphElement>("#status");
@@ -196,6 +201,12 @@ saveButton.addEventListener("click", async () => {
     if (draft.model) await setModel(draft.model, provider);
   }
   await setTranslationOptions({ translationMode: modeSelect.value === "fast" ? "fast" : "accurate", maxOutputTokens });
+  // 번역 범위·첫 화면 나눠 보내기·숨은 텍스트 미리 번역도 함께 저장한다 (SPEC 13장 "화면 근처 번역").
+  await setScopeSettings({
+    translationScope: scopeSelect.value as TranslationScope,
+    splitFirstScreen: splitFirstScreenInput.checked,
+    pretranslateHidden: pretranslateHiddenInput.checked,
+  });
   showStatus("저장했습니다.", "success");
 });
 
@@ -300,6 +311,9 @@ async function loadSettings(): Promise<void> {
   showGlossary(settings.glossary);
   modeSelect.value = settings.translationMode;
   maxTokensInput.value = String(settings.maxOutputTokens);
+  scopeSelect.value = settings.translationScope;
+  splitFirstScreenInput.checked = settings.splitFirstScreen;
+  pretranslateHiddenInput.checked = settings.pretranslateHidden;
   showCacheSettings(settings);
   // 불러오는 사이에 사용자가 키를 입력하기 시작했으면 덮어쓰지 않는다.
   const typed = keyInput.value;
