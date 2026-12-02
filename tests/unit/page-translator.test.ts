@@ -498,3 +498,114 @@ describe("번역 범위 (설계 5.1)", () => {
     expect(calls).toEqual([{ texts: ["Far away"], options: { screenIds: [], cacheOnlyIds: ["Far away"] } }]);
   });
 });
+
+describe("감시와 다가옴 (설계 5.2)", () => {
+  beforeEach(() => {
+    FakeObserver.instances = [];
+    vi.stubGlobal("IntersectionObserver", FakeObserver);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("감시 중인 노드는 다시 수집하지 않는다", async () => {
+    const { far, hidden } = positionedPage();
+    const { calls, translate } = scopedTranslator();
+    const page = new PageTranslator(document.body);
+
+    await page.translate(translate, undefined, { scope: "near" });
+    await page.translate(translate, undefined, { scope: "near" });
+    await page.translate(translate, [far, hidden], { scope: "near" });
+
+    expect(calls).toHaveLength(1);
+    expect(observed()).toEqual([far, hidden]);
+  });
+
+  it("블록이 다가오면 onEnter로 알리고, entered로 번역하면 모두 요청하고 화면 안 것은 screenIds다", async () => {
+    const { far, hidden } = positionedPage();
+    const onEnter = vi.fn<(blocks: Element[]) => void>();
+    const { calls, translate } = scopedTranslator();
+    const page = new PageTranslator(document.body, { onEnter });
+    await page.translate(translate, undefined, { scope: "near" });
+
+    place(far, 100); // 화면 안으로 스크롤
+    place(hidden, 1000); // 보이게 되어 근처에 있음
+    FakeObserver.instances[0]!.enter([hidden, far]);
+    await vi.waitFor(() => expect(onEnter).toHaveBeenCalledTimes(1));
+    const blocks = onEnter.mock.calls[0]![0];
+    expect(blocks).toEqual([far, hidden]); // 문서 순서
+    expect(observed()).toEqual([]);
+
+    await page.translate(translate, blocks, { scope: "near", entered: true });
+
+    expect(calls[1]).toEqual({ texts: ["Far away", "Hidden text"], options: { screenIds: ["Far away"] } });
+    expect(document.body.textContent).toBe("FAR AWAYHIDDEN TEXTON SCREENNEAR BELOW");
+  });
+
+  it("pretranslateHidden: 첫 요청 뒤 캐시에서 못 찾은 숨음 그룹을 두 번째 요청으로 보낸다", async () => {
+    const { far } = positionedPage();
+    const { calls, translate } = scopedTranslator();
+
+    await new PageTranslator(document.body).translate(translate, undefined, { scope: "near", pretranslateHidden: true });
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual({ texts: ["Hidden text"] });
+    expect(translate.mock.calls[1]!.length).toBe(2);
+    expect(observed()).toEqual([far]);
+    expect(document.body.textContent).toBe("Far awayHIDDEN TEXTON SCREENNEAR BELOW");
+  });
+
+  it("pretranslateHidden: 캐시에서 찾은 숨음 그룹은 다시 보내지 않는다", async () => {
+    positionedPage();
+    const { calls, translate } = scopedTranslator(["Hidden text"]);
+
+    await new PageTranslator(document.body).translate(translate, undefined, { scope: "near", pretranslateHidden: true });
+
+    expect(calls).toHaveLength(1);
+  });
+
+  it("pretranslateHidden: 첫 요청이 실패하면 두 번째 요청을 보내지 않는다", async () => {
+    positionedPage();
+    const translate = vi.fn<TranslateGroups>(async () => {
+      throw new Error("network down");
+    });
+
+    await expect(
+      new PageTranslator(document.body).translate(translate, undefined, { scope: "near", pretranslateHidden: true }),
+    ).rejects.toThrow("network down");
+
+    expect(translate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["showOriginal", "reset", "stopWatching"] as const)(
+    "%s는 감시를 모두 풀고, 다시 번역하면 다시 분류해 감시한다",
+    async (method) => {
+      const { far, hidden } = positionedPage();
+      const { calls, translate } = scopedTranslator();
+      const page = new PageTranslator(document.body);
+      await page.translate(translate, undefined, { scope: "near" });
+      expect(observed()).toEqual([far, hidden]);
+
+      await page[method]();
+      expect(observed()).toEqual([]);
+
+      await page.translate(translate, undefined, { scope: "near" });
+      expect(observed()).toEqual([far, hidden]);
+      expect(calls[1]!.options!.cacheOnlyIds).toEqual(["Far away", "Hidden text"]);
+    },
+  );
+
+  it("페이지에서 빠진 블록은 다음 번역 때 감시 목록에서 지운다", async () => {
+    const { far, hidden } = positionedPage();
+    const { calls, translate } = scopedTranslator();
+    const page = new PageTranslator(document.body);
+    await page.translate(translate, undefined, { scope: "near" });
+
+    hidden.remove();
+    await page.translate(translate, undefined, { scope: "near" });
+
+    expect(calls).toHaveLength(1);
+    expect(observed()).toEqual([far]);
+  });
+});
