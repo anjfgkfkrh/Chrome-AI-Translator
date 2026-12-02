@@ -285,7 +285,7 @@ test.describe("캐시 정리 (SPEC 13장)", () => {
       for (let i = 0; i < 1000; i++) stale[`c:stale${i}`] = { s: ["오래된 번역문".repeat(50)], u: 0 };
       await chrome.storage.local.set({
         ...stale,
-        settings: { apiKeys: { anthropic: "sk-ant-e2e" }, cacheCleanupPercent: 10, cacheIdleTurns: 1 },
+        settings: { apiKeys: { anthropic: "sk-ant-e2e" }, cacheCleanupPercent: 10, cacheIdleTurns: 1, translationScope: "page", splitFirstScreen: false },
       });
     });
 

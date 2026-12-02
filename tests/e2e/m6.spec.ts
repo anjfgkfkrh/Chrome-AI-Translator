@@ -177,7 +177,7 @@ test("키가 없으면 자동 번역 사이트를 열어도 알림 없이 건너
   await popup.close();
   // 키만 지우고 자동 번역 사이트 목록은 남긴다.
   await serviceWorker.evaluate(
-    (origin) => chrome.storage.local.set({ settings: { autoTranslateOrigins: [origin] } }),
+    (origin) => chrome.storage.local.set({ settings: { autoTranslateOrigins: [origin], translationScope: "page", splitFirstScreen: false } }),
     FIXTURE_ORIGIN,
   );
 

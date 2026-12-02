@@ -121,7 +121,7 @@ test("직접 입력한 모델: 목록에 있는 모델의 번역을 쓰고, 번�
 
   // 옵션 페이지의 고급 설정에서 모델을 직접 입력해 저장한 것과 같다.
   await serviceWorker.evaluate(() =>
-    chrome.storage.local.set({ settings: { apiKeys: { anthropic: "sk-ant-e2e" }, models: { anthropic: "claude-custom-e2e" } } }),
+    chrome.storage.local.set({ settings: { apiKeys: { anthropic: "sk-ant-e2e" }, models: { anthropic: "claude-custom-e2e" }, translationScope: "page", splitFirstScreen: false } }),
   );
   await page.reload();
   const popup = await openPopup(context, serviceWorker, extensionId, tabId);

@@ -99,7 +99,9 @@ test("연결 테스트: OpenRouter는 키 확인 주소와 모델 목록으로 �
 
 test("OpenRouter로 번역한다: 요청 형식, 페이지 교체, 사용량", async ({ context, page, serviceWorker, extensionId }) => {
   await serviceWorker.evaluate(() =>
-    chrome.storage.local.set({ settings: { provider: "openrouter", apiKeys: { openrouter: "sk-or-e2e" } } }),
+    chrome.storage.local.set({
+      settings: { provider: "openrouter", apiKeys: { openrouter: "sk-or-e2e" }, translationScope: "page", splitFirstScreen: false },
+    }),
   );
   await mockOpenRouterApi(serviceWorker, {
     usage: {

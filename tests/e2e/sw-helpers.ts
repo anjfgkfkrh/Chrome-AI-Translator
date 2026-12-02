@@ -20,8 +20,20 @@ export async function readUsage(serviceWorker: Worker): Promise<UsageStats | und
   return (await readStorage(serviceWorker)).usage as UsageStats | undefined;
 }
 
+/**
+ * 기존 E2E용: 키와 함께 "페이지 전체 + 첫 화면 나눠 보내기 끔"을 저장한다.
+ * 기존 기대값(요청 수·내용)은 이 설정을 전제로 한다. 화면 근처 번역 E2E는 storeSettings를 쓴다.
+ */
 export async function storeApiKey(serviceWorker: Worker, apiKey: string): Promise<void> {
-  await serviceWorker.evaluate((apiKey) => chrome.storage.local.set({ settings: { apiKeys: { anthropic: apiKey } } }), apiKey);
+  await storeSettings(serviceWorker, { apiKeys: { anthropic: apiKey }, ...PAGE_SCOPE });
+}
+
+/** 기존 E2E가 웹 페이지를 번역할 때 쓰는 범위 설정 (페이지 전체, 나눠 보내기 끔) */
+export const PAGE_SCOPE = { translationScope: "page", splitFirstScreen: false } as const;
+
+/** settings를 주어진 값으로 통째로 바꾼다. 넣지 않은 항목은 기본값이 된다. */
+export async function storeSettings(serviceWorker: Worker, settings: Record<string, unknown>): Promise<void> {
+  await serviceWorker.evaluate((settings) => chrome.storage.local.set({ settings }), settings);
 }
 
 /** 서비스 워커의 fetch를 바꿔 고정 응답을 돌려주고, 보낸 요청을 기록한다. */
