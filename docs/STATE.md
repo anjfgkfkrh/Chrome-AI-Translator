@@ -9,5 +9,6 @@
   - L4-viewport-watcher: 새 `src/content/viewport.ts`의 `ViewportWatcher`(`watch(blocks, nearScreens)`·`unwatch`·`isWatching`·`prune`·`stop`). 교차한 블록을 150ms 모아 문서 순서로 `onEnter`에 알림.
   - L5-page-translator: `PageTranslator`(`src/content/page-translator.ts`)가 `translate(fn, changed?, { scope, pretranslateHidden, entered })`로 범위별 요청(화면 안 + 근처)과 캐시만 찾기(먼 곳·숨음, `cacheOnlyIds`)를 하고, 먼 곳·숨음 블록을 감시해 다가오면 생성자 옵션 `onEnter`로 알림. `TranslateOptions`(`screenIds`·`cacheOnlyIds`), `stopWatching()`.
   - L6-controller: `TranslationController`(`src/content/controller.ts`) 생성자 옵션 `scopeSettings`. 웹 페이지 진입점(`src/content/index.ts`)이 `get-scope-settings`로 받아 오는 함수를 넘겨, 번역 시작마다 설정을 받아 오고 메시지에 `screenIds`·`cacheOnlyIds`를 실으며 다가온 블록을 같은 기록 건으로 번역함. 진행률은 캐시만 찾을 그룹을 찾았을 때만 전체에 더함. PDF 뷰어는 범위 없이 예전과 같음.
-- 지금 동작: 웹 페이지는 기본 설정(화면 근처)으로 화면 근처만 먼저 번역한다. 설정 화면은 아직 없어 저장소에 직접 쓴 값이나 기본값을 쓴다.
-- 아직 없는 것: 옵션 화면의 세 항목(L7), 화면 근처 번역 E2E와 기존 E2E 설정 맞추기(L8, 그 전에는 기존 E2E 일부가 실패할 수 있음), 버전 0.5.0과 문서(L9).
+  - L7-options: 옵션 페이지 고급 설정("최대 출력 토큰" 아래)에 `#scope`(번역 범위)·`#split-first-screen`·`#pretranslate-hidden`. "저장" 버튼이 `setTranslationOptions` 다음에 `setScopeSettings`로 함께 저장(`src/options/options.ts`). E2E `tests/e2e/scope-options.spec.ts`.
+- 지금 동작: 웹 페이지는 기본 설정(화면 근처)으로 화면 근처만 먼저 번역한다. 옵션 페이지 고급 설정에서 세 설정을 바꿔 저장할 수 있다.
+- 아직 없는 것: 화면 근처 번역 E2E와 기존 E2E 설정 맞추기(L8, 그 전에는 웹 페이지를 번역하는 기존 E2E 일부가 실패함), 버전 0.5.0과 문서(L9).
