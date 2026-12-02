@@ -685,3 +685,45 @@ describe("최근 번역 기록용 숫자 (SPEC 13장)", () => {
     expect(requests).toBe(2);
   });
 });
+
+describe("요청 우선순위 (설계 5.3)", () => {
+  it("자리가 찬 상태에서 기다리던 일반 배치보다 늦게 들어온 화면 안 배치가 먼저 자리를 얻는다", async () => {
+    const { Limiter } = await import("../../src/background/translator");
+    const limiter = new Limiter();
+    limiter.max = 1;
+    const signal = new AbortController().signal;
+    const order: string[] = [];
+    let release!: () => void;
+    const first = limiter.run(() => new Promise<void>((resolve) => (release = resolve)), signal);
+    const normal = limiter.run(async () => void order.push("normal"), signal, "normal");
+    const screen = limiter.run(async () => void order.push("screen"), signal, "screen");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(order).toEqual([]);
+
+    release();
+    await Promise.all([first, normal, screen]);
+
+    expect(order).toEqual(["screen", "normal"]);
+  });
+
+  it("같은 단계끼리는 들어온 순서이고, 취소한 대기자는 대기열에서 빠진다", async () => {
+    const { Limiter } = await import("../../src/background/translator");
+    const limiter = new Limiter();
+    limiter.max = 1;
+    const signal = new AbortController().signal;
+    const order: string[] = [];
+    let release!: () => void;
+    const first = limiter.run(() => new Promise<void>((resolve) => (release = resolve)), signal);
+    const cancel = new AbortController();
+    const cancelled = limiter.run(async () => void order.push("cancelled"), cancel.signal, "screen");
+    const s1 = limiter.run(async () => void order.push("s1"), signal, "screen");
+    const s2 = limiter.run(async () => void order.push("s2"), signal, "screen");
+    cancel.abort();
+    await expect(cancelled).rejects.toBeDefined();
+
+    release();
+    await Promise.all([first, s1, s2]);
+
+    expect(order).toEqual(["s1", "s2"]);
+  });
+});

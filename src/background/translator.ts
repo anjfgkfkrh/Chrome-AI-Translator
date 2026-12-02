@@ -380,36 +380,41 @@ class Assembler {
   }
 }
 
+/** 요청 자리를 기다리는 순서. 화면 안 배치가 근처·숨은 배치보다 먼저 자리를 얻는다 (설계 5.3). */
+export type Priority = "screen" | "normal";
+
 /** 백그라운드 전체에서 동시에 보내는 요청 수를 제한한다 (탭이 여러 개여도 합쳐서, SPEC 13장). */
-class Limiter {
+export class Limiter {
   max = 3;
   private active = 0;
-  private readonly waiting: (() => void)[] = [];
+  /** 단계별 대기열. 같은 단계끼리는 들어온 순서 */
+  private readonly waiting: Record<Priority, (() => void)[]> = { screen: [], normal: [] };
 
-  async run<T>(task: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  async run<T>(task: () => Promise<T>, signal: AbortSignal, priority: Priority = "normal"): Promise<T> {
     signal.throwIfAborted();
     if (this.active < this.max) this.active++;
-    else await this.wait(signal); // 깨어날 때 끝난 작업의 자리를 그대로 넘겨받는다
+    else await this.wait(signal, priority); // 깨어날 때 끝난 작업의 자리를 그대로 넘겨받는다
     try {
       return await task();
     } finally {
-      const next = this.waiting.shift();
+      const next = this.waiting.screen.shift() ?? this.waiting.normal.shift();
       if (next) next();
       else this.active--;
     }
   }
 
-  private wait(signal: AbortSignal): Promise<void> {
+  private wait(signal: AbortSignal, priority: Priority): Promise<void> {
+    const queue = this.waiting[priority];
     return new Promise((resolve, reject) => {
       const wake = () => {
         signal.removeEventListener("abort", onAbort);
         resolve();
       };
       const onAbort = () => {
-        this.waiting.splice(this.waiting.indexOf(wake), 1);
+        queue.splice(queue.indexOf(wake), 1);
         reject(signal.reason);
       };
-      this.waiting.push(wake);
+      queue.push(wake);
       signal.addEventListener("abort", onAbort, { once: true });
     });
   }
