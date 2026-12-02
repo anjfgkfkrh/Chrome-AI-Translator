@@ -18,7 +18,7 @@ import { openRouterModelIds } from "../shared/openrouter-models";
 import { isLocalPdfUrl, isViewerUrl, viewerUrl } from "../shared/pdf";
 import { originPattern } from "../shared/sites";
 import { MAX_BLOCK_LENGTH, MAX_SELECTION_LENGTH } from "../shared/source-text";
-import { activeApiKey, getSettings } from "../shared/storage";
+import { activeApiKey, getSettings, type ScopeSettings } from "../shared/storage";
 import { clearTranslationLog } from "../shared/translation-log";
 import { recordUsage, type TokenUsage } from "../shared/usage";
 import {
@@ -128,6 +128,10 @@ chrome.runtime.onMessage.addListener((message: Message, sender, sendResponse) =>
   // 번역문 Option+드래그의 원문 찾기: 콘텐츠 스크립트가 보낸다 (설계 6절)
   if (message?.type === "find-source") {
     return respond(findSource(message, sender));
+  }
+  // 번역 범위 세 설정: 콘텐츠 스크립트가 번역을 시작할 때 받아 간다 (설계 3절)
+  if (message?.type === "get-scope-settings") {
+    return respond(scopeSettings());
   }
   // 아래 메시지는 키를 담거나 다른 탭을 조작하므로 확장 프로그램 페이지(옵션·팝업)에서 온 것만 받는다.
   if (!isExtensionPage(sender)) return false;
@@ -321,6 +325,12 @@ async function cleanCacheNow(): Promise<void> {
 /** 사용량을 더한다 (SPEC 4.10). 저장하지 못해도 번역은 계속한다. */
 function saveUsage(usage: TokenUsage): void {
   recordUsage(usage).catch((err: unknown) => console.warn("[AITranslator] 사용량을 저장하지 못했습니다.", err));
+}
+
+/** 세 값만 골라 돌려준다. 키가 콘텐츠 스크립트로 가지 않게 설정 전체를 넘기지 않는다 (SPEC 7.1). */
+async function scopeSettings(): Promise<ScopeSettings> {
+  const { translationScope, splitFirstScreen, pretranslateHidden } = await getSettings();
+  return { translationScope, splitFirstScreen, pretranslateHidden };
 }
 
 function isExtensionPage(sender: chrome.runtime.MessageSender): boolean {

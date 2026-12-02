@@ -1,4 +1,5 @@
 import type { ProviderId } from "./models";
+import type { ScopeSettings } from "./storage";
 
 // 확장 프로그램 내부 메시지 형식.
 // API 키는 옵션 페이지 → 백그라운드 방향으로만 보낸다. 콘텐츠 스크립트와 주고받는 메시지에는 넣지 않는다 (SPEC 7.1).
@@ -68,7 +69,9 @@ export type Message =
   // 콘텐츠 스크립트의 알림에서 "설정 열기"를 눌렀을 때 (콘텐츠 스크립트는 옵션 페이지를 직접 열 수 없다)
   | { type: "open-options" }
   // 번역문을 Option+드래그했을 때 원문 찾기 (콘텐츠 스크립트가 보낸다)
-  | ({ type: "find-source" } & FindSourceRequest);
+  | ({ type: "find-source" } & FindSourceRequest)
+  // 번역을 시작할 때 번역 범위 세 설정을 받아 온다 (콘텐츠 스크립트가 보낸다. 저장소를 직접 읽지 않는다, SPEC 7.1)
+  | { type: "get-scope-settings" };
 
 /** 원문 찾기 요청: 선택한 번역문, 그 문단의 원문과 번역문 */
 export interface FindSourceRequest {
@@ -111,6 +114,8 @@ interface Responses {
   "set-auto-translate": boolean;
   "open-options": void;
   "find-source": FindSourceResult;
+  /** 세 값만 담는다 (키 등 다른 설정은 없다) */
+  "get-scope-settings": ScopeSettings;
 }
 
 export function sendMessage<M extends Message>(message: M): Promise<Responses[M["type"]]> {

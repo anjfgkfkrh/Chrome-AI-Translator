@@ -483,6 +483,25 @@ describe("원문 찾기 (설계 6절)", () => {
   });
 });
 
+describe("번역 범위 설정 받아 오기 (설계 3절)", () => {
+  it("콘텐츠 스크립트가 보낸 get-scope-settings에 세 값만 돌려준다", async () => {
+    chromeMock.storage.settings = { apiKeys: { anthropic: "sk-ant-saved" }, translationScope: "page", pretranslateHidden: true };
+
+    const response = await ask({ type: "get-scope-settings" }, contentScript);
+
+    expect(response).toEqual({ translationScope: "page", splitFirstScreen: true, pretranslateHidden: true });
+    expect(JSON.stringify(response)).not.toContain("sk-ant");
+  });
+
+  it("저장값이 없으면 기본값을 돌려준다", async () => {
+    expect(await ask({ type: "get-scope-settings" }, contentScript)).toEqual({
+      translationScope: "near",
+      splitFirstScreen: true,
+      pretranslateHidden: false,
+    });
+  });
+});
+
 describe("사이트별 자동 번역 (SPEC 4.8, 13장)", () => {
   const origin = "https://docs.example.com";
   const registeredScript = {
