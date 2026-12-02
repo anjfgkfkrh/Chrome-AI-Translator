@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
-import { PageTranslator, type TranslateGroups } from "../../src/content/page-translator";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PageTranslator, type TranslateGroups, type TranslateOptions } from "../../src/content/page-translator";
 import type { RequestGroup } from "../../src/shared/messages";
 import { uppercase, uppercaseTranslate } from "../helpers/mock-translator";
 import { structureSnapshot, textSnapshot } from "../helpers/snapshot";
@@ -321,5 +321,180 @@ describe("문장 부호 겹침", () => {
     await page.translate(async (groups, deliver) => deliver([{ id: groups[0]!.id, segments: ["잠깐", "."] }]));
 
     expect(document.body.textContent).toBe("잠깐 ..");
+  });
+});
+
+/** 요소의 화면 위치를 정한다 (jsdom 창: 1024 x 768). top만 주면 높이 20인 블록. */
+function place(element: Element, top: number): void {
+  vi.spyOn(element, "getBoundingClientRect").mockReturnValue({
+    x: 0, y: top, top, left: 0, right: 300, bottom: top + 20, width: 300, height: 20, toJSON: () => ({}),
+  } as DOMRect);
+}
+
+/**
+ * 화면 안·근처·먼 곳·숨음 문단 하나씩. near는 화면 아래 한 화면 안, far는 그보다 멀다. hidden은 크기 0.
+ * 문서 순서: far, hidden, screen, near
+ */
+function positionedPage(): Record<"screen" | "near" | "far" | "hidden", HTMLElement> {
+  document.body.innerHTML = `<p id="far">Far away</p><p id="hidden">Hidden text</p><p id="screen">On screen</p><p id="near">Near below</p>`;
+  const get = (id: string) => document.getElementById(id)!;
+  place(get("screen"), 100);
+  place(get("near"), 1000);
+  place(get("far"), 5000);
+  return { screen: get("screen"), near: get("near"), far: get("far"), hidden: get("hidden") };
+}
+
+interface Call {
+  /** 그룹별 세그먼트를 이어 붙인 문자열 */
+  texts: string[];
+  options?: TranslateOptions;
+}
+
+/**
+ * 범위 정보를 기록하는 목 번역기. 요청 그룹은 모두 번역하고, 캐시만 찾을 그룹은 cached에 있는 텍스트만 돌려준다.
+ * options의 id는 텍스트로 바꿔 기록한다.
+ */
+function scopedTranslator(cached: readonly string[] = []) {
+  const calls: Call[] = [];
+  const translate = vi.fn<TranslateGroups>(async (groups, deliver, options) => {
+    const text = (id: string) => groups.find((group) => group.id === id)!.segments.join(" ");
+    const call: Call = { texts: groups.map((group) => group.segments.join(" ")) };
+    if (options) {
+      call.options = {};
+      if (options.screenIds) call.options.screenIds = options.screenIds.map(text);
+      if (options.cacheOnlyIds) call.options.cacheOnlyIds = options.cacheOnlyIds.map(text);
+    }
+    calls.push(call);
+    const cacheOnly = new Set(options?.cacheOnlyIds ?? []);
+    deliver(uppercase(groups.filter((group) => !cacheOnly.has(group.id) || cached.includes(group.segments.join(" ")))));
+  });
+  return { calls, translate };
+}
+
+/** 테스트용 가짜 IntersectionObserver */
+class FakeObserver {
+  static instances: FakeObserver[] = [];
+  readonly callback: IntersectionObserverCallback;
+  readonly rootMargin: string;
+  readonly targets = new Set<Element>();
+
+  constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+    this.callback = callback;
+    this.rootMargin = options?.rootMargin ?? "0px";
+    FakeObserver.instances.push(this);
+  }
+
+  observe(target: Element): void {
+    this.targets.add(target);
+  }
+
+  unobserve(target: Element): void {
+    this.targets.delete(target);
+  }
+
+  disconnect(): void {
+    this.targets.clear();
+  }
+
+  enter(blocks: Element[]): void {
+    const entries = blocks.map(
+      (target) =>
+        ({ target, isIntersecting: true, boundingClientRect: { width: 10, height: 10 } }) as unknown as IntersectionObserverEntry,
+    );
+    this.callback(entries, this as unknown as IntersectionObserver);
+  }
+}
+
+/** 지금 감시 중인 블록 (가장 최근 observer 기준) */
+function observed(): Element[] {
+  const observer = FakeObserver.instances[FakeObserver.instances.length - 1];
+  return observer ? [...observer.targets] : [];
+}
+
+describe("번역 범위 (설계 5.1)", () => {
+  beforeEach(() => {
+    FakeObserver.instances = [];
+    vi.stubGlobal("IntersectionObserver", FakeObserver);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("범위가 없으면 예전처럼 모두 요청하고 세 번째 인자를 넘기지 않는다", async () => {
+    positionedPage();
+    const { calls, translate } = scopedTranslator();
+
+    await new PageTranslator(document.body).translate(translate);
+
+    expect(calls).toEqual([{ texts: ["On screen", "Far away", "Hidden text", "Near below"] }]);
+    expect(translate.mock.calls[0]!.length).toBe(2);
+    expect(observed()).toEqual([]);
+  });
+
+  it("near: 화면 안 + 근처를 요청하고(화면 안이 앞), 먼 곳·숨음은 캐시에서만 찾으며 감시한다", async () => {
+    const { far, hidden } = positionedPage();
+    const { calls, translate } = scopedTranslator();
+
+    await new PageTranslator(document.body).translate(translate, undefined, { scope: "near" });
+
+    expect(calls).toEqual([
+      {
+        texts: ["On screen", "Near below", "Far away", "Hidden text"],
+        options: { screenIds: ["On screen"], cacheOnlyIds: ["Far away", "Hidden text"] },
+      },
+    ]);
+    expect(FakeObserver.instances[0]!.rootMargin).toBe("100% 0px");
+    expect(observed()).toEqual([far, hidden]);
+    expect(document.body.textContent).toBe("Far awayHidden textON SCREENNEAR BELOW");
+  });
+
+  it("visible: 근처가 없어 화면 밖은 모두 캐시에서만 찾는다", async () => {
+    const { near, far, hidden } = positionedPage();
+    const { calls, translate } = scopedTranslator();
+
+    await new PageTranslator(document.body).translate(translate, undefined, { scope: "visible" });
+
+    expect(calls).toEqual([
+      {
+        texts: ["On screen", "Far away", "Hidden text", "Near below"],
+        options: { screenIds: ["On screen"], cacheOnlyIds: ["Far away", "Hidden text", "Near below"] },
+      },
+    ]);
+    expect(FakeObserver.instances[0]!.rootMargin).toBe("0px");
+    expect(new Set(observed())).toEqual(new Set([far, hidden, near]));
+  });
+
+  it("page: 모두 요청하고(화면 안이 앞) screenIds만 넘기며 감시하지 않는다", async () => {
+    positionedPage();
+    const { calls, translate } = scopedTranslator();
+
+    await new PageTranslator(document.body).translate(translate, undefined, { scope: "page" });
+
+    expect(calls).toEqual([
+      { texts: ["On screen", "Far away", "Hidden text", "Near below"], options: { screenIds: ["On screen"] } },
+    ]);
+    expect(observed()).toEqual([]);
+    expect(document.body.textContent).toBe("FAR AWAYHIDDEN TEXTON SCREENNEAR BELOW");
+  });
+
+  it("캐시만 찾기에서 결과가 온 그룹은 번역문이 들어가고 그 블록의 감시를 푼다", async () => {
+    const { hidden } = positionedPage();
+    const { translate } = scopedTranslator(["Far away"]);
+
+    await new PageTranslator(document.body).translate(translate, undefined, { scope: "near" });
+
+    expect(document.body.textContent).toBe("FAR AWAYHidden textON SCREENNEAR BELOW");
+    expect(observed()).toEqual([hidden]);
+  });
+
+  it("요청할 그룹이 없어도 캐시만 찾을 그룹이 있으면 번역기를 부른다", async () => {
+    document.body.innerHTML = `<p id="far">Far away</p>`;
+    place(document.getElementById("far")!, 5000);
+    const { calls, translate } = scopedTranslator();
+
+    await new PageTranslator(document.body).translate(translate, undefined, { scope: "near" });
+
+    expect(calls).toEqual([{ texts: ["Far away"], options: { screenIds: [], cacheOnlyIds: ["Far away"] } }]);
   });
 });
