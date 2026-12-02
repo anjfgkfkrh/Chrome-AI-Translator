@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   activeApiKey,
+  DEFAULT_SCOPE_SETTINGS,
   defaultSettings,
   getSettings,
   setApiKey,
@@ -10,6 +11,7 @@ import {
   setModel,
   setProvider,
   setQualityTier,
+  setScopeSettings,
   setTranslationOptions,
 } from "../../src/shared/storage";
 import { QUALITY_TIERS } from "../../src/shared/models";
@@ -42,6 +44,9 @@ describe("설정 저장소", () => {
       cacheIdleTurns: 10,
       maxConcurrentRequests: 3,
       batchMaxNodes: 100,
+      translationScope: "near",
+      splitFirstScreen: true,
+      pretranslateHidden: false,
     });
   });
 
@@ -79,6 +84,26 @@ describe("설정 저장소", () => {
 
     await setCacheCleanup({ cacheMaxMB: 8, cacheCleanupPercent: 60, cacheIdleTurns: 10 });
     expect(chromeMock.storage).toEqual({ settings: { cacheCleanupPercent: 60 } });
+  });
+
+  it("번역 범위·첫 화면 나눠 보내기·숨은 텍스트 미리 번역의 기본값은 화면 근처, 켬, 끔이다", async () => {
+    expect(DEFAULT_SCOPE_SETTINGS).toEqual({ translationScope: "near", splitFirstScreen: true, pretranslateHidden: false });
+    expect(await getSettings()).toMatchObject(DEFAULT_SCOPE_SETTINGS);
+  });
+
+  it("세 설정을 저장하고 읽으며, 기본값인 항목은 저장값을 지운다", async () => {
+    await setScopeSettings({ translationScope: "page", splitFirstScreen: false, pretranslateHidden: true });
+    expect(chromeMock.storage).toEqual({
+      settings: { translationScope: "page", splitFirstScreen: false, pretranslateHidden: true },
+    });
+    expect(await getSettings()).toMatchObject({ translationScope: "page", splitFirstScreen: false, pretranslateHidden: true });
+
+    await setScopeSettings({ translationScope: "visible", splitFirstScreen: true, pretranslateHidden: true });
+    expect(chromeMock.storage).toEqual({ settings: { translationScope: "visible", pretranslateHidden: true } });
+
+    await setScopeSettings({ ...DEFAULT_SCOPE_SETTINGS });
+    expect(chromeMock.storage).toEqual({ settings: {} });
+    expect(await getSettings()).toMatchObject(DEFAULT_SCOPE_SETTINGS);
   });
 
   it("자동 번역 사이트 목록을 저장하고, 비우면 저장값을 지운다", async () => {

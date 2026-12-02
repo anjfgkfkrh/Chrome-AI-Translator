@@ -3,6 +3,9 @@ import { DEFAULT_MODELS, DEFAULT_PROVIDER, type ProviderId, type QualityTier } f
 
 // chrome.storage.local만 쓴다. sync는 API 키가 다른 기기로 동기화되므로 쓰지 않는다 (SPEC 6).
 
+/** 번역 범위: 보이는 화면만 / 화면 근처 (위아래 한 화면) / 페이지 전체 */
+export type TranslationScope = "visible" | "near" | "page";
+
 export interface Settings {
   /** 번역에 쓰는 제공업체 (SPEC 13장 "OpenRouter 추가") */
   provider: ProviderId;
@@ -27,7 +30,22 @@ export interface Settings {
   cacheIdleTurns: number;
   maxConcurrentRequests: number;
   batchMaxNodes: number;
+  /** 번역 범위 */
+  translationScope: TranslationScope;
+  /** 첫 화면 나눠 보내기 */
+  splitFirstScreen: boolean;
+  /** 숨은 텍스트 미리 번역 */
+  pretranslateHidden: boolean;
 }
+
+/** 콘텐츠 스크립트가 백그라운드에서 받아 오는 세 설정 (키는 담지 않는다, SPEC 7.1) */
+export type ScopeSettings = Pick<Settings, "translationScope" | "splitFirstScreen" | "pretranslateHidden">;
+
+export const DEFAULT_SCOPE_SETTINGS: ScopeSettings = {
+  translationScope: "near",
+  splitFirstScreen: true,
+  pretranslateHidden: false,
+};
 
 /** 옵션 페이지에서 고를 수 있는 캐시 정리 기준의 범위 (SPEC 13장). 벗어나면 가까운 값으로 맞춘다. */
 export const MAX_OUTPUT_TOKENS_RANGE = { min: 1_000, max: 128_000 } as const;
@@ -55,6 +73,7 @@ export function defaultSettings(): Settings {
     cacheIdleTurns: 10,
     maxConcurrentRequests: 3,
     batchMaxNodes: 100,
+    ...DEFAULT_SCOPE_SETTINGS,
   };
 }
 
@@ -178,6 +197,18 @@ export async function setCacheCleanup(values: CacheSettings): Promise<void> {
     if (values[key] === defaults[key]) delete stored[key];
     else stored[key] = values[key];
   }
+  await writeStored(stored);
+}
+
+/** 번역 범위·첫 화면 나눠 보내기·숨은 텍스트 미리 번역을 저장한다. 기본값인 항목은 저장값을 지운다. */
+export async function setScopeSettings(values: ScopeSettings): Promise<void> {
+  const stored = await readStored();
+  if (values.translationScope === DEFAULT_SCOPE_SETTINGS.translationScope) delete stored.translationScope;
+  else stored.translationScope = values.translationScope;
+  if (values.splitFirstScreen === DEFAULT_SCOPE_SETTINGS.splitFirstScreen) delete stored.splitFirstScreen;
+  else stored.splitFirstScreen = values.splitFirstScreen;
+  if (values.pretranslateHidden === DEFAULT_SCOPE_SETTINGS.pretranslateHidden) delete stored.pretranslateHidden;
+  else stored.pretranslateHidden = values.pretranslateHidden;
   await writeStored(stored);
 }
 
