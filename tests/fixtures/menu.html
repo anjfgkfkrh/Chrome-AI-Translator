@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture: hidden menu</title>
+  </head>
+  <body>
+    <!-- 숨은 텍스트 미리 번역(설계 5.1) 확인용: display:none 목록과 보이게 하는 버튼 -->
+    <button id="toggle" type="button">Open the menu</button>
+    <ul id="menu" style="display: none">
+      <li id="item1">Account settings</li>
+      <li id="item2">Billing history</li>
+      <li id="item3">Sign out of this device</li>
+    </ul>
+    <p id="intro">This page has a menu that stays hidden until you open it.</p>
+    <script>
+      document.getElementById("toggle").addEventListener("click", () => {
+        document.getElementById("menu").style.display = "block";
+      });
+    </script>
+  </body>
+</html>

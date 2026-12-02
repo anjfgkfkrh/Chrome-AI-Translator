@@ -1,7 +1,15 @@
 import type { Worker } from "@playwright/test";
 import path from "node:path";
 import { expect, test, TEST_EXTENSION_PATH } from "./fixtures";
-import { apiCalls, injectContentScript, mockTranslationApi, readStorage, storeApiKey, tabIdOf } from "./sw-helpers";
+import {
+  apiCalls,
+  injectContentScript,
+  mockTranslationApi,
+  readStorage,
+  storeApiKey,
+  storeSettings,
+  tabIdOf,
+} from "./sw-helpers";
 
 // M5 완료 기준: SPA 페이지 대응, 재방문 시 API 호출 없음 (SPEC 11장)
 // 그리고 문자열 단위 캐시, 보이는 영역 우선, 옵션 페이지의 캐시 표시 (SPEC 13장)
@@ -96,6 +104,8 @@ test("다른 페이지라도 같은 문자열은 캐시를 쓰고, 없는 문장
 });
 
 test("화면에 보이는 문단부터 번역을 요청한다 (SPEC 4.5)", async ({ page, serviceWorker }) => {
+  // 기본 설정(화면 근처, 첫 화면 나눠 보내기 켬)으로 돌린다.
+  await storeSettings(serviceWorker, { apiKeys: { anthropic: "sk-ant-e2e" } });
   await page.goto(`${FIXTURE_ORIGIN}/long.html`);
   await page.evaluate(() => document.getElementById("p120")!.scrollIntoView());
 
@@ -104,7 +114,7 @@ test("화면에 보이는 문단부터 번역을 요청한다 (SPEC 4.5)", async
 
   const [first] = await requestedSegments(serviceWorker);
   expect(first![0]).toEqual(["Paragraph number 120 of a long article."]);
-  expect(first!.slice(0, 10).flat()).not.toContain("Paragraph number 1 of a long article.");
+  expect(first!.flat()).not.toContain("Paragraph number 1 of a long article.");
 });
 
 test("옵션 페이지: 저장된 번역 수와 크기를 보여 주고, 캐시를 비운다 (SPEC 4.10, 13장)", async ({
