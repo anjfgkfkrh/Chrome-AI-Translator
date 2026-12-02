@@ -33,8 +33,15 @@ export interface TranslationJob {
   onResults(groups: SegmentGroup[]): void;
   /** API 응답이 올 때마다 그 사용량을 넘긴다 (재요청한 것, 쓸 수 없던 응답 포함). */
   onUsage?(usage: TokenUsage): void;
-  /** 캐시에서 꺼낸 그룹 수 (최근 번역 기록용, SPEC 13장) */
-  onCacheHits?(count: number): void;
+  /**
+   * 요청 그룹 중 지금 화면 안에 있는 것 (설계 5.3). 이 그룹은 다른 그룹과 섞지 않고 따로 배치로 묶어 먼저 보낸다.
+   * 없으면 모든 그룹을 같은 규칙으로 묶는다.
+   */
+  screenIds?: ReadonlySet<string>;
+  /** 캐시에서만 찾을 그룹 (설계 6절). 캐시에 없으면 API를 부르지 않고 실패로도 세지 않는다. */
+  cacheOnlyIds?: ReadonlySet<string>;
+  /** 캐시에서 꺼낸 그룹 수와 그중 캐시에서만 찾을 그룹의 수 (최근 번역 기록용, SPEC 13장) */
+  onCacheHits?(count: number, cacheOnlyCount: number): void;
   /** API 요청을 보낼 때마다 (다시 보낸 것 포함) */
   onRequest?(): void;
 }
@@ -67,9 +74,9 @@ export async function translateGroups(job: TranslationJob): Promise<TranslationS
   let lastError: unknown;
 
   await Promise.all(
-    pack(assembler.pieces, job.settings.batchMaxNodes).map(async (batch) => {
+    batchesOf(job, assembler).map(async ({ batch, priority }) => {
       try {
-        const outcome = await limiter.run(() => translateBatch(job, batch, signal, fast), signal);
+        const outcome = await limiter.run(() => translateBatch(job, batch, signal, fast), signal, priority);
         for (const id of outcome.fastIds) fastIds.add(id);
         const done = assembler.complete(outcome.valid, outcome.failed);
         if (done.length > 0) {
@@ -108,16 +115,19 @@ async function useCache(
   const hits: SegmentGroup[] = [];
   const misses: RequestGroup[] = [];
   const keyById = new Map<string, string>();
+  let cacheOnlyHits = 0;
   job.groups.forEach((group, i) => {
     const segments = cached[i];
+    const cacheOnly = job.cacheOnlyIds?.has(group.id) === true;
     if (segments?.length === group.segments.length) {
       hits.push({ id: group.id, segments });
-    } else {
+      if (cacheOnly) cacheOnlyHits++;
+    } else if (!cacheOnly) {
       misses.push(group);
       keyById.set(group.id, slots[i]!.write);
     }
   });
-  job.onCacheHits?.(hits.length);
+  job.onCacheHits?.(hits.length, cacheOnlyHits);
   if (hits.length > 0) job.onResults(hits);
   return { misses, keyById };
 }
@@ -290,6 +300,52 @@ function halves(groups: readonly RequestGroup[]): [RequestGroup[], RequestGroup[
   return [groups.slice(0, at), groups.slice(at)];
 }
 
+/**
+ * 배치를 만든다. 화면 안 그룹의 조각은 다른 그룹과 섞지 않고 따로 묶어 목록 앞에 둔다 (설계 5.3).
+ * 처음 화면 나눠 보내기가 켜져 있으면 화면 안 조각을 동시 요청 수만큼 문서 순서대로 나눈 뒤 묶는다.
+ */
+function batchesOf(job: TranslationJob, assembler: Assembler): { batch: RequestGroup[]; priority: Priority }[] {
+  const maxNodes = job.settings.batchMaxNodes;
+  const screenIds = job.screenIds;
+  const screen: RequestGroup[] = [];
+  const rest: RequestGroup[] = [];
+  for (const piece of assembler.pieces) {
+    (screenIds?.has(assembler.ownerOf(piece.id)) === true ? screen : rest).push(piece);
+  }
+  const screenBatches =
+    screen.length === 0
+      ? []
+      : job.settings.splitFirstScreen
+        ? spans(screen, Math.min(job.settings.maxConcurrentRequests, screen.length)).flatMap((span) =>
+            pack(span, maxNodes),
+          )
+        : pack(screen, maxNodes);
+  return [
+    ...screenBatches.map((batch) => ({ batch, priority: "screen" as const })),
+    ...pack(rest, maxNodes).map((batch) => ({ batch, priority: "normal" as const })),
+  ];
+}
+
+/** 순서를 지킨 채 글자 수가 비슷한 연속 구간 k개로 나눈다 (halves를 k개로 넓힌 것). 구간마다 그룹이 하나 이상이다. */
+function spans(groups: readonly RequestGroup[], k: number): RequestGroup[][] {
+  const count = Math.max(1, Math.min(k, groups.length));
+  const total = groups.reduce((sum, group) => sum + sizeOf(group).chars, 0);
+  const result: RequestGroup[][] = [];
+  let at = 0;
+  let chars = 0;
+  for (let part = 1; part < count; part++) {
+    const goal = (total * part) / count;
+    const start = at;
+    const limit = groups.length - (count - part); // 남은 구간마다 그룹 하나씩은 남긴다
+    while (at < limit && (at === start || chars + sizeOf(groups[at]!).chars <= goal)) {
+      chars += sizeOf(groups[at++]!).chars;
+    }
+    result.push(groups.slice(start, at));
+  }
+  result.push(groups.slice(at));
+  return result;
+}
+
 /** 그룹을 쪼개지 않고 배치에 담는다. 한도에 닿으면 새 배치를 연다. */
 function pack(groups: readonly RequestGroup[], maxNodes: number): RequestGroup[][] {
   const batches: RequestGroup[][] = [];
@@ -354,6 +410,11 @@ class Assembler {
 
   get failedCount(): number {
     return this.failed.size;
+  }
+
+  /** 조각의 원래 그룹 ID (나누지 않았으면 그대로) */
+  ownerOf(piece: string): string {
+    return this.owners.get(piece)?.id ?? piece;
   }
 
   /** 그룹을 나눠 보낸 조각의 ID (나누지 않았으면 그룹 ID 하나) */

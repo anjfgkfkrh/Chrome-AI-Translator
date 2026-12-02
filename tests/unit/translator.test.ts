@@ -56,6 +56,8 @@ function run(
     turn?: number;
     retranslate?: boolean;
     onUsage?: (usage: TokenUsage) => void;
+    screenIds?: string[];
+    cacheOnlyIds?: string[];
   } = {},
 ) {
   const delivered: SegmentGroup[] = [];
@@ -66,6 +68,8 @@ function run(
     groups,
     turn: options.turn ?? 1,
     retranslate: options.retranslate,
+    screenIds: options.screenIds && new Set(options.screenIds),
+    cacheOnlyIds: options.cacheOnlyIds && new Set(options.cacheOnlyIds),
     signal: options.signal ?? new AbortController().signal,
     onResults: (results) => delivered.push(...results),
     onUsage: options.onUsage,
@@ -725,5 +729,118 @@ describe("요청 우선순위 (설계 5.3)", () => {
     await Promise.all([first, s1, s2]);
 
     expect(order).toEqual(["s1", "s2"]);
+  });
+});
+
+describe("화면 안 배치 (설계 5.3)", () => {
+  const small = (...ids: string[]) => ids.map((id) => group(id, `text ${id}`));
+
+  it("화면 안 그룹은 다른 그룹과 같은 배치에 섞이지 않고 앞에 온다", async () => {
+    const fetchMock = stubFetch(echoUppercase);
+    await run(small("g1", "g2", "g3", "g4"), { screenIds: ["g2", "g3"], settings: { splitFirstScreen: false } })
+      .promise;
+
+    expect(requestedIds(fetchMock)).toEqual([["g2", "g3"], ["g1", "g4"]]);
+  });
+
+  it("나눠 보내기를 켜면 화면 안 그룹을 동시 요청 수만큼 문서 순서대로 나눈다", async () => {
+    const fetchMock = stubFetch(echoUppercase);
+    await run(small("g1", "g2", "g3", "g4", "g5", "g6", "g7"), {
+      screenIds: ["g1", "g2", "g3", "g4", "g5", "g6"],
+      settings: { splitFirstScreen: true, maxConcurrentRequests: 3 },
+    }).promise;
+
+    expect(requestedIds(fetchMock)).toEqual([["g1", "g2"], ["g3", "g4"], ["g5", "g6"], ["g7"]]);
+  });
+
+  it("화면 안 그룹이 동시 요청 수보다 적으면 그 수만큼 나눈다", async () => {
+    const fetchMock = stubFetch(echoUppercase);
+    await run(small("g1", "g2", "g3"), {
+      screenIds: ["g1", "g2"],
+      settings: { splitFirstScreen: true, maxConcurrentRequests: 3 },
+    }).promise;
+
+    expect(requestedIds(fetchMock)).toEqual([["g1"], ["g2"], ["g3"]]);
+  });
+
+  it("화면 안 그룹이 하나면 그대로 보내고, 한도를 넘으면 기존 규칙대로 조각으로 나눈다", async () => {
+    const fetchMock = stubFetch(echoUppercase);
+    await run(small("g1", "g2"), { screenIds: ["g1"], settings: { splitFirstScreen: true } }).promise;
+    expect(requestedIds(fetchMock)).toEqual([["g1"], ["g2"]]);
+
+    fetchMock.mockClear();
+    const big = group("g9", ...words(150));
+    const { delivered, promise } = run([big], { screenIds: ["g9"], settings: { splitFirstScreen: true } });
+    await promise;
+    expect(requestedIds(fetchMock)).toEqual([["g9#1"], ["g9#2"]]);
+    expect(delivered).toEqual(uppercase([big]));
+  });
+
+  it("나눈 구간도 배치 한도(약 9,000자·batchMaxNodes)를 넘지 않는다", async () => {
+    const fetchMock = stubFetch(echoUppercase);
+    const long = (id: string) => group(id, "x".repeat(5_000));
+    await run([long("g1"), long("g2"), long("g3")], {
+      screenIds: ["g1", "g2", "g3"],
+      settings: { splitFirstScreen: true, maxConcurrentRequests: 2 },
+    }).promise;
+    expect(requestedIds(fetchMock)).toEqual([["g1"], ["g2"], ["g3"]]);
+
+    fetchMock.mockClear();
+    await run([group("n1", ...words(60)), group("n2", ...words(60))], {
+      screenIds: ["n1", "n2"],
+      settings: { splitFirstScreen: true, maxConcurrentRequests: 1 },
+    }).promise;
+    expect(requestedIds(fetchMock)).toEqual([["n1"], ["n2"]]);
+  });
+
+  it("나눠 보내기를 끄면 화면 안 그룹은 한 배치이고, 한도를 넘을 때만 나눈다", async () => {
+    const fetchMock = stubFetch(echoUppercase);
+    await run(small("g1", "g2", "g3", "g4"), {
+      screenIds: ["g1", "g2", "g3", "g4"],
+      settings: { splitFirstScreen: false },
+    }).promise;
+    expect(requestedIds(fetchMock)).toEqual([["g1", "g2", "g3", "g4"]]);
+
+    fetchMock.mockClear();
+    const long = (id: string) => group(id, "y".repeat(5_000));
+    await run([long("h1"), long("h2")], { screenIds: ["h1", "h2"], settings: { splitFirstScreen: false } }).promise;
+    expect(requestedIds(fetchMock)).toEqual([["h1"], ["h2"]]);
+  });
+
+  it("screenIds가 없으면 나눠 보내기가 켜져 있어도 지금과 같은 배치로 묶는다", async () => {
+    const fetchMock = stubFetch(echoUppercase);
+    await run(small("g1", "g2", "g3", "g4"), { settings: { splitFirstScreen: true } }).promise;
+
+    expect(requestedIds(fetchMock)).toEqual([["g1", "g2", "g3", "g4"]]);
+  });
+});
+
+describe("캐시에서만 찾기 (설계 6절)", () => {
+  it("캐시에 없는 그룹은 API를 부르지 않고 실패로 세지 않으며, 있는 그룹은 결과로 넘긴다", async () => {
+    stubFetch(echoUppercase);
+    await run([group("g1", "Cached")]).promise; // 캐시에 넣어 둔다
+    const fetchMock = stubFetch(echoUppercase);
+    const delivered: SegmentGroup[] = [];
+    const hits: [number, number][] = [];
+
+    const summary = await translateGroups({
+      provider: new AnthropicProvider(),
+      apiKey: "sk-ant-test",
+      settings: defaultSettings(),
+      groups: [group("c1", "Cached"), group("c2", "Not cached"), group("n1", "Normal")],
+      cacheOnlyIds: new Set(["c1", "c2"]),
+      turn: 2,
+      signal: new AbortController().signal,
+      onResults: (results) => delivered.push(...results),
+      onCacheHits: (count, cacheOnly) => hits.push([count, cacheOnly]),
+    });
+
+    expect(requestedIds(fetchMock)).toEqual([["n1"]]);
+    expect(delivered).toEqual([
+      { id: "c1", segments: ["CACHED"] },
+      { id: "n1", segments: ["NORMAL"] },
+    ]);
+    expect(summary.failed).toBe(0);
+    expect(hits).toEqual([[1, 1]]);
   });
 });
